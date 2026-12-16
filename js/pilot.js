@@ -92,8 +92,9 @@ export function buildPilot(pilot, mats) {
   neck(body, skin);
   head(body, skin, face);
   eyes(body, face);
-  if (p.hair) hairCap(body, hair, p.hair, face);
   helmet(body, glass, p.helmet, visor, face);
+  if (p.helmet === 2 && p.hair) hairCap(body, hair, p.hair, face);
+  else if (p.hair) nape(body, hair, face);
   insignia(body, p.patch, patch);
 
   const group = new THREE.Group();
@@ -168,13 +169,14 @@ function arm(p, side, suit, skin) {
   p.loft([
     { x: s * 0.34, y: 0.9, z: 0.05, rx: 0.038, rz: 0.036 },
     { x: s * 0.36, y: 0.72, z: 0.07, rx: 0.034, rz: 0.032 },
-    { x: s * 0.37, y: 0.6, z: 0.08, rx: 0.028, rz: 0.026 },
+    { x: s * 0.37, y: 0.58, z: 0.08, rx: 0.032, rz: 0.03 },
   ], 6, suit, true, "y");
   p.loft([
-    { x: s * 0.37, y: 0.58, z: 0.09, rx: 0.03, rz: 0.022 },
-    { x: s * 0.38, y: 0.54, z: 0.11, rx: 0.034, rz: 0.02 },
+    { x: s * 0.37, y: 0.6, z: 0.08, rx: 0.034, rz: 0.03 },
+    { x: s * 0.375, y: 0.54, z: 0.1, rx: 0.038, rz: 0.024 },
+    { x: s * 0.38, y: 0.5, z: 0.125, rx: 0.03, rz: 0.018 },
   ], 5, skin, true, "y");
-  p.add(BOX, compose(s * 0.4, 0.55, 0.12, 0.016, 0.02, 0.028), skin);
+  p.add(BOX, compose(s * 0.4, 0.53, 0.11, 0.016, 0.018, 0.03), skin);
 }
 
 function neck(p, skin) {
@@ -202,6 +204,13 @@ function eyes(p, face) {
     p.add(BOX, compose(side * face.rx * 0.38, 1.68, z + 0.008, 0.012, 0.012, 0.008), PALETTE.field);
   }
   p.add(BOX, compose(0, 1.6, z, face.jaw * 0.7, 0.01, 0.01), PALETTE.rockDark);
+}
+
+function nape(p, hair, face) {
+  p.loft([
+    { x: 0, y: 1.58, z: -0.04, rx: face.rx * 0.7, rz: 0.03 },
+    { x: 0, y: 1.66, z: -0.05, rx: face.rx * 0.55, rz: 0.025 },
+  ], 6, hair, true, "y");
 }
 
 function hairCap(p, hair, style, face) {

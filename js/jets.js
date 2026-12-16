@@ -88,11 +88,15 @@ export function buildKite(pilot, view) {
   } else {
     // Only the deck and nose, kept below the sight line. Wings stay on the exterior mesh.
     lit.loft([
-      { x: 0, y: 0.22, z: -1.55, rx: 0.22, ry: 0.05 },
-      { x: 0, y: 0.16, z: -2.4, rx: 0.16, ry: 0.045 },
-      { x: 0, y: 0.1, z: -3.3, rx: 0.07, ry: 0.03 },
-      { x: 0, y: 0.06, z: -4.05, rx: 0.012, ry: 0.012 },
+      { x: 0, y: 0.1, z: -1.7, rx: 0.1, ry: 0.035 },
+      { x: 0, y: 0.08, z: -2.5, rx: 0.08, ry: 0.03 },
+      { x: 0, y: 0.05, z: -3.4, rx: 0.04, ry: 0.02 },
+      { x: 0, y: 0.03, z: -4.1, rx: 0.01, ry: 0.008 },
     ], 6, nose, true, "z");
+    lit.loft([
+      { x: 0, y: 0.12, z: -2.2, rx: 0.02, ry: 0.012 },
+      { x: 0, y: 0.07, z: -3.2, rx: 0.012, ry: 0.008 },
+    ], 4, PALETTE.field, true, "z");
     lit.loft([
       { x: -0.2, y: 0.2, z: -1.7, rx: 0.02, ry: 0.08 },
       { x: -0.55, y: 0.16, z: -2.15, rx: 0.015, ry: 0.1 },
@@ -217,10 +221,18 @@ export function buildRig(pilot, mats) {
     const a = arch[i];
     const b = arch[i + 1];
     lit.loft([
-      { x: a[0], y: a[1], z: -0.46, rx: 0.008, ry: 0.008 },
-      { x: b[0], y: b[1], z: -0.46, rx: 0.008, ry: 0.008 },
+      { x: a[0], y: a[1], z: -0.48, rx: 0.014, ry: 0.012 },
+      { x: b[0], y: b[1], z: -0.48, rx: 0.014, ry: 0.012 },
     ], 4, PALETTE.slate, true, "z");
   }
+  lit.loft([
+    { x: -0.2, y: 0.16, z: -0.48, rx: 0.014, ry: 0.012 },
+    { x: -0.3, y: 0.05, z: -0.52, rx: 0.012, ry: 0.016 },
+  ], 4, PALETTE.slate, true, "z");
+  lit.loft([
+    { x: 0.2, y: 0.16, z: -0.48, rx: 0.014, ry: 0.012 },
+    { x: 0.3, y: 0.05, z: -0.52, rx: 0.012, ry: 0.016 },
+  ], 4, PALETTE.slate, true, "z");
 
   // Side rails, short and faceted, kept out of the sight picture.
   for (const side of [-1, 1]) {

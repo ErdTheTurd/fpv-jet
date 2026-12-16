@@ -1,76 +1,84 @@
-// Single source for every color in FPV Jet.
-// favicon.svg duplicates field #14181c, signal #c4502c, and ink #e7e1d4.
+// Five cores for the dusk coast. Every other swatch is a lighter or darker mix of these.
+// favicon.svg uses night #1c2426, rust #b8432c, paper #e4dccb.
+
+export const CORE = {
+  night: 0x1c2426,
+  sand: 0xc6a56a,
+  rust: 0xb8432c,
+  sea: 0x2c6670,
+  paper: 0xe4dccb,
+};
 
 export const PALETTE = {
-  field: 0x14181c,
-  ink: 0xe7e1d4,
-  slate: 0x3e474f,
-  haze: 0x8e8172,
-  skyZenith: 0x1c3c4e,
-  skyHigh: 0x3e6a76,
-  skyHorizon: 0xe39a52,
-  sun: 0xf2c48a,
-  sand: 0xc6a56f,
-  sandDeep: 0x8d6c43,
-  rock: 0x6a5e53,
-  rockDark: 0x443e38,
-  scrub: 0x5a6a3c,
-  scrubDeep: 0x3d4a2a,
-  water: 0x2b6c78,
-  waterDeep: 0x143e49,
-  hull: 0xd9d3c6,
-  hullDeep: 0xb5afa2,
-  enemy: 0x4c5660,
-  enemyDeep: 0x2e353c,
-  signal: 0xc4502c,
-  brass: 0xc9a227,
-  sea: 0x7ba3a8,
-  canopy: 0x16343a,
-  cloud: 0xe5d4c0,
-  cloudDeep: 0xcdb89f,
+  field: 0x1c2426,
+  ink: 0xe4dccb,
+  slate: 0x2a383c,
+  haze: 0x8d7350,
+  skyZenith: 0x1c2426,
+  skyHigh: 0x2c6670,
+  skyHorizon: 0xc6a56a,
+  sun: 0xd4894a,
+  sand: 0xc6a56a,
+  sandDeep: 0x7a6240,
+  rock: 0x5a4e42,
+  rockDark: 0x3a322c,
+  scrub: 0x5c4a32,
+  scrubDeep: 0x3e3428,
+  water: 0x2c6670,
+  waterDeep: 0x1a3c42,
+  hull: 0xe4dccb,
+  hullDeep: 0xc4b8a4,
+  enemy: 0x3a4548,
+  enemyDeep: 0x242c2e,
+  signal: 0xb8432c,
+  brass: 0xc6a56a,
+  sea: 0x2c6670,
+  canopy: 0x1c2426,
+  cloud: 0xe4dccb,
+  cloudDeep: 0xc4b8a4,
 };
 
 // World-space sun. Shared by the sky disc and the facet lighting.
 export const SUN_DIR = [0.58, 0.46, -0.42];
 
 export const SKIN = [
-  { name: "PORCELAIN", hex: 0xf0d2b4 },
-  { name: "SAND", hex: 0xe0b08a },
-  { name: "AMBER", hex: 0xc48a62 },
-  { name: "CHESTNUT", hex: 0x8d5a3c },
-  { name: "UMBER", hex: 0x5c3a2a },
-  { name: "DEEP", hex: 0x3a241c },
+  { name: "PAPER", hex: 0xe4dccb },
+  { name: "SAND", hex: 0xc6a56a },
+  { name: "RUST", hex: 0xc47a52 },
+  { name: "CLAY", hex: 0x8a5a3a },
+  { name: "UMBER", hex: 0x5c3a2c },
+  { name: "NIGHT", hex: 0x3a2822 },
 ];
 
 export const HAIR = [
-  { name: "JET", hex: 0x1c1916 },
-  { name: "BROWN", hex: 0x4a3428 },
-  { name: "STRAW", hex: 0xc6a56f },
-  { name: "ASH", hex: 0x8e8a84 },
-  { name: "RUST", hex: 0x8d3f2e },
+  { name: "NIGHT", hex: 0x1c2426 },
+  { name: "UMBER", hex: 0x5c3a2c },
+  { name: "SAND", hex: 0xc6a56a },
+  { name: "ASH", hex: 0xc4b8a4 },
+  { name: "RUST", hex: 0xb8432c },
 ];
 
 export const VISOR = [
-  { name: "NIGHT", hex: 0x1c3c4e },
-  { name: "SEA", hex: 0x7ba3a8 },
-  { name: "SIGNAL", hex: 0xc4502c },
-  { name: "BRASS", hex: 0xc9a227 },
-  { name: "SMOKE", hex: 0x443e38 },
+  { name: "NIGHT", hex: 0x1c2426 },
+  { name: "SEA", hex: 0x2c6670 },
+  { name: "RUST", hex: 0xb8432c },
+  { name: "SAND", hex: 0xc6a56a },
+  { name: "SMOKE", hex: 0x3a322c },
 ];
 
 export const SUIT = [
-  { name: "SLATE", hex: 0x3e474f },
-  { name: "OLIVE", hex: 0x5a6a3c },
-  { name: "BRICK", hex: 0x8d3f2e },
-  { name: "NAVY", hex: 0x1c3c4e },
-  { name: "KHAKI", hex: 0xc6a56f },
-  { name: "BLACK", hex: 0x14181c },
+  { name: "SLATE", hex: 0x2a383c },
+  { name: "DUNE", hex: 0x5c4a32 },
+  { name: "RUST", hex: 0x8a3a28 },
+  { name: "SEA", hex: 0x1a3c42 },
+  { name: "KHAKI", hex: 0xc6a56a },
+  { name: "NIGHT", hex: 0x1c2426 },
 ];
 
 export const PATCH_COLOR = [
-  { name: "SIGNAL", hex: 0xc4502c },
-  { name: "BRASS", hex: 0xc9a227 },
-  { name: "SEA", hex: 0x7ba3a8 },
+  { name: "RUST", hex: 0xb8432c },
+  { name: "SAND", hex: 0xc6a56a },
+  { name: "SEA", hex: 0x2c6670 },
 ];
 
 export function hexToCss(hex) {

@@ -83,7 +83,7 @@ export function createUI(onAction) {
     const seat = document.querySelector("#title-seat");
     const best = document.querySelector("#title-best");
     seat.textContent = "SEAT  " + meta.callsign;
-    best.textContent = meta.best > 0 ? "BEST  " + meta.best : "BEST  —";
+    best.textContent = meta.best > 0 ? "BEST  " + meta.best : "BEST  NONE";
     document.querySelector("#pause-call").textContent = meta.callsign;
     document.querySelector("#mute-btn").textContent = meta.muted ? "SOUND" : "MUTE";
     if (mode === "creator") fill(meta.pilot || defaultPilot());

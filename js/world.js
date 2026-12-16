@@ -29,6 +29,7 @@ export function buildWorld(mats) {
   const props = new Painter();
   const lights = new Painter();
   addRunway(props);
+  addTown(props);
   addTower(props, lights);
   addBridge(props);
   addShack(props);
@@ -90,7 +91,27 @@ function addRunway(p) {
       put(p, -12 + i * 4.6, y + 0.05, RUNWAY_CENTER.z + end, 2.2, 0.04, 1.1, PALETTE.ink);
     }
   }
-  put(p, 0, y + 0.06, SPAWN.z - 18, 4, 0.04, 4, PALETTE.brass);
+  put(p, 0, y + 0.06, SPAWN.z - 18, 4, 0.04, 4, PALETTE.sand);
+  put(p, 7.5, y + 0.07, SPAWN.z + 40, 3.2, 0.03, 8, PALETTE.rockDark);
+  put(p, -9, y + 0.07, 40, 2.4, 0.03, 14, PALETTE.field);
+}
+
+function addTown(p) {
+  const spots = [
+    [-980, 80, 6, 4, 8],
+    [-940, 120, 4, 7, 5],
+    [-1010, 40, 5, 3, 6],
+    [-900, 20, 8, 5, 10],
+    [-860, -40, 3, 6, 4],
+  ];
+  for (const [x, z, w, h, d] of spots) {
+    const ground = Math.max(terrainHeight(x, z), WATER);
+    if (ground > 40) continue;
+    put(p, x, ground + h * 0.5, z, w, h, d, h > 5 ? PALETTE.sandDeep : PALETTE.hullDeep);
+    put(p, x, ground + h + 0.15, z, w * 1.05, 0.3, d * 1.05, PALETTE.field);
+  }
+  put(p, -1100, WATER + 0.4, -40, 3, 0.8, 14, PALETTE.hullDeep, 0.05, 0.4, 0);
+  put(p, -1096, WATER + 1.6, -34, 0.2, 2.2, 0.2, PALETTE.slate);
 }
 
 const RUNWAY_CENTER = { x: 0, z: 140 };

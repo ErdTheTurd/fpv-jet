@@ -32,8 +32,8 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: #14181c;
-  color: var(--ink, #e7e1d4);
+  background: #1c2426;
+  color: var(--ink, #e4dccb);
   font-family: "Big Shoulders Display", sans-serif;
   font-weight: 500;
   letter-spacing: 0.01em;
@@ -67,9 +67,14 @@ button { cursor: pointer; }
   pointer-events: auto;
   background: var(--field);
   color: var(--ink);
-  height: 100%;
+  height: auto;
+  max-height: calc(100% - 36px);
+  width: min(340px, 92vw);
+  margin: 22px 0 0 18px;
   overflow: auto;
-  padding: 32px 28px 24px;
+  padding: 20px 20px 16px;
+  border-bottom: 7px solid var(--signal);
+  border-left: 3px solid var(--sand);
 }
 
 .plate::-webkit-scrollbar { width: 8px; }
@@ -112,14 +117,16 @@ h2 {
 }
 
 button.act, button.opt {
-  display: block;
-  width: 100%;
+  display: inline-block;
+  width: auto;
+  min-width: 8.5em;
   text-align: left;
   background: transparent;
   color: var(--ink);
-  border: 1px solid var(--slate);
-  padding: 11px 12px;
-  margin: 0 0 8px;
+  border: none;
+  border-bottom: 2px solid var(--sand);
+  padding: 8px 4px 6px;
+  margin: 0 18px 8px 0;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -179,12 +186,10 @@ ul.controls b { color: var(--brass); font-weight: 700; }
 #title, #pause, #creator {
   position: absolute;
   inset: 0;
-  display: grid;
-  grid-template-columns: minmax(280px, 360px) 1fr;
 }
 
-#title .plate, #pause .plate { border-right: 8px solid var(--signal); }
-#creator .plate { border-right: 8px solid var(--brass); }
+#title .plate, #pause .plate { }
+#creator .plate { border-bottom-color: var(--sand); width: min(380px, 94vw); }
 
 #pause .scrim {
   position: absolute;
@@ -233,9 +238,10 @@ input:focus-visible, button:focus-visible {
 }
 
 fieldset {
-  border: 1px solid var(--slate);
-  margin: 0 0 10px;
-  padding: 8px;
+  border: none;
+  border-bottom: 1px solid var(--slate);
+  margin: 0 0 8px;
+  padding: 4px 0 8px;
   min-inline-size: 0;
 }
 

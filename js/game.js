@@ -57,8 +57,9 @@ export class Game {
     this.keys = new Set();
     this.firing = false;
     this.nudge = 0;
-    this.mqx = 0;
-    this.mqy = 0;
+    this.mousePitch = 0;
+    this.mouseRoll = 0;
+    this.shake = 0;
     this.dragging = false;
     this.dragCool = 0;
     this.pilotYaw = 0.55;
@@ -188,8 +189,8 @@ export class Game {
     }, { passive: false });
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== this.canvas) return;
-      this.mqx = clamp(this.mqx + e.movementX * 0.0042, -1.3, 1.3);
-      this.mqy = clamp(this.mqy + -e.movementY * 0.0033, -1.0, 1.0);
+      this.mouseRoll += e.movementX * 0.0026;
+      this.mousePitch += -e.movementY * 0.0022;
     });
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.canvas.addEventListener("pointerdown", (e) => {
@@ -488,6 +489,16 @@ export class Game {
     }
     this.updateProjectiles(dt);
     this.updateBursts(dt);
+    if (p.alive && p.airborne && p.speed > 105) {
+      this.trailT = (this.trailT || 0) - dt;
+      if (this.trailT <= 0) {
+        this.trailT = 0.06;
+        D.set(-3.2, 0.05, 0.4).applyQuaternion(p.quat).add(p.pos);
+        this.puff(D, 0.5, 0.7);
+        D.set(3.2, 0.05, 0.4).applyQuaternion(p.quat).add(p.pos);
+        this.puff(D, 0.5, 0.7);
+      }
+    }
     this.syncJet();
     this.updateCamera(dt);
     this.followWorld();
@@ -506,11 +517,10 @@ export class Game {
     if (k.has("ArrowRight")) rollRate += 1.75;
     if (k.has("KeyA")) yawRate -= 0.95;
     if (k.has("KeyD")) yawRate += 0.95;
-    const follow = 1 - Math.exp(-14 * dt);
-    const pitchStep = this.mqy * follow;
-    const rollStep = this.mqx * follow;
-    this.mqy -= pitchStep;
-    this.mqx -= rollStep;
+    const pitchStep = this.mousePitch;
+    const rollStep = this.mouseRoll;
+    this.mousePitch = 0;
+    this.mouseRoll = 0;
     const p = this.player;
     if (k.has("KeyW")) p.throttle = Math.min(1, p.throttle + dt * 0.45);
     if (k.has("KeyS")) p.throttle = Math.max(0, p.throttle - dt * 0.55);
@@ -550,6 +560,7 @@ export class Game {
     p.fireCd = 0.1;
     this.muzzleT = 0.05;
     this.muzzle.visible = true;
+    this.shake = Math.min(1, this.shake + 0.28);
     bodyAxes(p.quat, A, B, C);
     D.set(0, 0.18, -4.15).applyQuaternion(p.quat).add(p.pos);
     A.x += (Math.random() - 0.5) * 0.012;
@@ -711,6 +722,7 @@ export class Game {
       }
       if (pr.kind === "flak") pr.vel.y -= 7 * dt;
       pr.pos.addScaledVector(pr.vel, dt);
+      if (pr.kind === "missile" || pr.kind === "flak") this.puff(pr.pos, pr.kind === "missile" ? 0.35 : 0.55, 0.45);
       pr.life -= dt;
       if (pr.life <= 0 || pr.pos.y < surfaceY(pr.pos.x, pr.pos.z)) {
         if (pr.pos.y < surfaceY(pr.pos.x, pr.pos.z)) this.burst(pr.pos, 0.28);
@@ -763,6 +775,7 @@ export class Game {
       if (this.player.invuln > 0) return;
       this.player.health -= amount;
       this.hurt = 1;
+      this.shake = 1;
       this.audio.hit();
       if (this.player.health <= 0) this.killPlayer(cause);
       return;
@@ -839,6 +852,11 @@ export class Game {
     this.camera.position.copy(p.pos).add(A);
     this.camera.quaternion.copy(p.quat);
     this.camera.up.set(0, 1, 0).applyQuaternion(p.quat);
+    this.shake = Math.max(0, this.shake - 0.016 * 3.2);
+    if (this.shake > 0.01) {
+      this.camera.position.x += Math.sin(this.time * 47) * this.shake * 0.035;
+      this.camera.position.y += Math.cos(this.time * 61) * this.shake * 0.028;
+    }
     this.setFov(82 + (this.boosting ? 4 : 0));
   }
 
@@ -1126,6 +1144,27 @@ export class Game {
       this.scene.add(mesh);
       this.bursts.push({ mesh, on: false, age: 0, life: 0.4, base: 1 });
     }
+    const smoke = paintedGeo(0.4, 0.28, 0.4, PALETTE.cloudDeep);
+    this.puffs = [];
+    for (let i = 0; i < 48; i++) {
+      const mesh = new THREE.Mesh(smoke, this.mats.unlit);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.puffs.push({ mesh, on: false, age: 0, life: 0.4, base: 0.4 });
+    }
+  }
+
+  puff(pos, scale, life) {
+    const slot = this.puffs.find((item) => !item.on);
+    if (!slot) return;
+    slot.on = true;
+    slot.age = 0;
+    slot.life = life;
+    slot.base = scale;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(pos);
+    slot.mesh.scale.setScalar(scale);
   }
 
   burst(pos, scale) {
@@ -1139,6 +1178,13 @@ export class Game {
     slot.mesh.position.copy(pos);
     slot.mesh.scale.setScalar(scale);
     slot.mesh.rotation.y = Math.random() * Math.PI;
+    for (let i = 0; i < 4; i++) {
+      D.copy(pos);
+      D.x += (Math.random() - 0.5) * scale;
+      D.y += Math.random() * scale;
+      D.z += (Math.random() - 0.5) * scale;
+      this.puff(D, scale * 0.45, 0.55);
+    }
   }
 
   updateBursts(dt) {
@@ -1152,6 +1198,16 @@ export class Game {
         b.mesh.visible = false;
       }
     }
+    for (const s of this.puffs) {
+      if (!s.on) continue;
+      s.age += dt;
+      s.mesh.scale.setScalar(s.base * (1 + s.age * 2.2));
+      s.mesh.position.y += dt * 1.5;
+      if (s.age >= s.life) {
+        s.on = false;
+        s.mesh.visible = false;
+      }
+    }
   }
 
   hideTransient() {
@@ -1162,6 +1218,10 @@ export class Game {
     for (const b of this.bursts || []) {
       b.on = false;
       b.mesh.visible = false;
+    }
+    for (const s of this.puffs || []) {
+      s.on = false;
+      s.mesh.visible = false;
     }
   }
 
