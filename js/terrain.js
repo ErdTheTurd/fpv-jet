@@ -1,33 +1,42 @@
 import { PALETTE } from "./palette.js";
 import { clamp01 } from "./util.js";
+import { WORLD_D, WORLD_W, deltaWrap, wrapAxis } from "./wrap.js";
 
+export { WORLD_W, WORLD_D } from "./wrap.js";
 export const WATER = 14;
 export const AIR_H = 22;
 export const GEAR = 0.96;
-export const MAP_LIMIT = 3400;
 
 export const AIRFIELD = { x: 0, z: 140, halfW: 190, halfL: 520 };
 export const RUNWAY = { x: 0, z: 140, halfW: 16, halfL: 250 };
 
-// South threshold, nose pointed north (-Z).
 export const SPAWN = { x: 0, z: 355 };
-
-export const AIR_SPAWN = { x: 30, y: 200, z: -480 };
-export const COMBAT = { x: 160, y: 220, z: -1080 };
+export const AIR_SPAWN = { x: 180, y: 190, z: -280 };
+export const COMBAT = { x: 220, y: 200, z: -420 };
 export const TOWER = { x: 42, z: 250, r: 3.1, h: 34 };
 
+export const TOWN = { x: 640, z: 70 };
+export const CANYON = { x: 1040, z: -880 };
+export const ANVIL = { x: 1560, z: -240 };
+export const HARBOR = { x: -390, z: 220 };
+
 export const PYLONS = [
-  { x: 520, z: -760 },
-  { x: 760, z: -980 },
-  { x: 460, z: -1240 },
-  { x: 680, z: -540 },
-  { x: 900, z: -820 },
+  { x: 660, z: 40 },
+  { x: 980, z: -420 },
+  { x: 1500, z: -220 },
+  { x: 260, z: -980 },
+  { x: -180, z: 80 },
 ];
 
 export function bridgeSpec() {
-  const x = -500;
-  const z = -920;
-  return { x, z, deck: 23.5, halfAcross: 100, halfWide: 5.5, thick: 1.1 };
+  return { x: 420, z: -260, deck: 36, halfAcross: 80, halfWide: 6, thick: 1.2 };
+}
+
+export function shoreX(z) {
+  const wz = wrapAxis(z, WORLD_D);
+  return -520
+    + Math.sin(wz * 0.00105) * 150
+    + Math.sin(wz * 0.00041 + 0.8) * 70;
 }
 
 export function hash2(ix, iz) {
@@ -36,45 +45,43 @@ export function hash2(ix, iz) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-function noise(x, z) {
-  const x0 = Math.floor(x);
-  const z0 = Math.floor(z);
-  const tx = x - x0;
-  const tz = z - z0;
-  const sx = tx * tx * (3 - 2 * tx);
-  const sz = tz * tz * (3 - 2 * tz);
-  const a = hash2(x0, z0);
-  const b = hash2(x0 + 1, z0);
-  const c = hash2(x0, z0 + 1);
-  const d = hash2(x0 + 1, z0 + 1);
-  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+function smooth01(t) {
+  const u = clamp01(t);
+  return u * u * (3 - 2 * u);
 }
 
-function fbm(x, z) {
-  let f = 0;
-  let a = 0.5;
-  let s = 0;
-  for (let i = 0; i < 5; i++) {
-    f += a * noise(x, z);
-    s += a;
-    x = x * 2.03 + 1.7;
-    z = z * 2.03 - 2.1;
-    a *= 0.5;
-  }
-  return f / s;
+function tBlob(x, z, cx, cz, rx, rz) {
+  const dx = deltaWrap(cx, x, WORLD_W);
+  const dz = deltaWrap(cz, z, WORLD_D);
+  const d = (dx / rx) ** 2 + (dz / rz) ** 2;
+  return clamp01(1 - d);
+}
+
+function tGaussX(x, cx, sigma) {
+  const dx = deltaWrap(cx, x, WORLD_W);
+  return Math.exp(-(dx * dx) / (2 * sigma * sigma));
+}
+
+function tGaussZ(z, cz, sigma) {
+  const dz = deltaWrap(cz, z, WORLD_D);
+  return Math.exp(-(dz * dz) / (2 * sigma * sigma));
 }
 
 export function onAirfield(x, z) {
-  return Math.abs(x - AIRFIELD.x) <= AIRFIELD.halfW && Math.abs(z - AIRFIELD.z) <= AIRFIELD.halfL;
+  const dx = Math.abs(deltaWrap(AIRFIELD.x, x, WORLD_W));
+  const dz = Math.abs(deltaWrap(AIRFIELD.z, z, WORLD_D));
+  return dx <= AIRFIELD.halfW && dz <= AIRFIELD.halfL;
 }
 
 export function onRunway(x, z) {
-  return Math.abs(x - RUNWAY.x) <= RUNWAY.halfW && Math.abs(z - RUNWAY.z) <= RUNWAY.halfL;
+  const dx = Math.abs(deltaWrap(RUNWAY.x, x, WORLD_W));
+  const dz = Math.abs(deltaWrap(RUNWAY.z, z, WORLD_D));
+  return dx <= RUNWAY.halfW && dz <= RUNWAY.halfL;
 }
 
 function flattenAirfield(h, x, z) {
-  const dx = Math.abs(x - AIRFIELD.x);
-  const dz = Math.abs(z - AIRFIELD.z);
+  const dx = Math.abs(deltaWrap(AIRFIELD.x, x, WORLD_W));
+  const dz = Math.abs(deltaWrap(AIRFIELD.z, z, WORLD_D));
   const fw = 150;
   const fl = 170;
   if (dx > AIRFIELD.halfW + fw || dz > AIRFIELD.halfL + fl) return h;
@@ -86,38 +93,33 @@ function flattenAirfield(h, x, z) {
 }
 
 export function terrainHeight(x, z) {
-  const n = fbm(x * 0.00042, z * 0.00042);
-  const n2 = fbm(x * 0.0011 + 12, z * 0.0011 - 6);
-  let h = 18 + n * 30 + n2 * 12;
+  const wx = wrapAxis(x, WORLD_W);
+  const wz = wrapAxis(z, WORLD_D);
+  const shore = shoreX(wz);
+  const inland = wx - shore;
+  let h = inland < 0 ? 2.4 + inland * 0.015 : 8 + smooth01(Math.min(1, inland / 220)) * 18;
 
-  const mtn = Math.exp(-((x - 1900) * (x - 1900)) / (2 * 700 * 700));
-  const rid = fbm(x * 0.0013 + 4, z * 0.0013);
-  h += mtn * (36 + rid * 230);
+  h += tBlob(wx, wz, -300, 200, 180, 140) * 10 * (inland > -40 ? 1 : 0);
 
-  const north = Math.exp(-((z + 1900) * (z + 1900)) / (2 * 520 * 520))
-    * Math.exp(-((x - 200) * (x - 200)) / (2 * 900 * 900));
-  h += north * 100 * fbm(x * 0.002 + 2, z * 0.002);
+  const valley = tGaussZ(wz, -260, 78);
+  const valleyOn = smooth01(clamp01((wx + 200) / 180)) * smooth01(clamp01((1280 - wx) / 220));
+  h -= valley * valleyOn * 16;
 
-  const isle = Math.exp(-((x + 1580) * (x + 1580) + (z + 220) * (z + 220)) / (2 * 170 * 170));
+  const inSlot = smooth01(clamp01((-wz - 280) / 220)) * smooth01(clamp01((1680 + wz) / 260));
+  const floor = tGaussX(wx, CANYON.x, 70);
+  h = h * (1 - floor * inSlot * 0.92) + 14 * floor * inSlot * 0.92;
+  h += tGaussX(wx, CANYON.x - 150, 55) * inSlot * 120;
+  h += tGaussX(wx, CANYON.x + 160, 64) * inSlot * 150;
 
-  const bay = Math.exp(-((x + 1600) * (x + 1600)) / (2 * 820 * 820) - ((z + 80) * (z + 80)) / (2 * 980 * 980));
-  h = h * (1 - bay * 0.96) + 3.2 * bay * 0.96;
-  h += isle * 34;
+  h += smooth01(Math.min(1, tBlob(wx, wz, ANVIL.x, ANVIL.z, 200, 150) * 1.35)) * 210;
 
-  // East-west river at z = -920, opening into the western bay.
-  const along = clamp01((x + 1750) / 200) * clamp01((280 - x) / 200);
-  const across = Math.exp(-((z + 920) * (z + 920)) / (2 * 62 * 62));
-  const depth = 15 + 12 * clamp01(-x / 900);
-  h -= across * along * depth;
+  const ridge = tGaussZ(wz, -1480, 160);
+  const ridgeOn = smooth01(clamp01((wx + 80) / 300)) * smooth01(clamp01((1900 - wx) / 300));
+  h += ridge * ridgeOn * 170;
 
-  // Shore just south of the field, so the strip looks onto open water.
-  const south = clamp01((z - 690) / 150);
-  if (south > 0) {
-    const shelf = 3.2 + Math.sin(x * 0.007) * 1.3;
-    h = h * (1 - south) + shelf * south;
-  }
+  h += tBlob(wx, wz, -980, 40, 90, 70) * 42;
 
-  h = flattenAirfield(h, x, z);
+  h = flattenAirfield(h, wx, wz);
   return h;
 }
 
@@ -132,12 +134,14 @@ export function overSea(x, z) {
 
 export function terrainTint(x, z, h) {
   if (onAirfield(x, z)) return PALETTE.sand;
-  if (Math.abs(h - AIR_H) < 1.6) return PALETTE.sand;
-  if (h < WATER + 0.4) return PALETTE.waterDeep;
-  const slope = Math.hypot(terrainHeight(x + 18, z) - h, terrainHeight(x, z + 18) - h) / 18;
-  if (h < WATER + 3.1 && slope < 0.35) return PALETTE.sand;
-  if (h > 190 || slope > 0.62) return PALETTE.rock;
-  if (slope > 0.34 || h > 110) return PALETTE.rockDark;
-  if (h < 42) return PALETTE.scrub;
+  if (h < WATER + 0.35) return PALETTE.waterDeep;
+  if (h < WATER + 2.4) return PALETTE.sand;
+  if (Math.abs(deltaWrap(CANYON.x, x, WORLD_W)) < 80 && wrapAxis(z, WORLD_D) < -300 && wrapAxis(z, WORLD_D) > -1600 && h < 40) {
+    return PALETTE.rockDark;
+  }
+  if (h > 200) return PALETTE.rock;
+  if (h > 120) return PALETTE.rockDark;
+  if (Math.hypot(deltaWrap(TOWN.x, x, WORLD_W), deltaWrap(TOWN.z, z, WORLD_D)) < 140) return PALETTE.sandDeep;
+  if (h < 36) return PALETTE.scrub;
   return PALETTE.scrubDeep;
 }

@@ -212,6 +212,8 @@ function place(sel, item) {
   if (!on) return;
   el.style.left = item.x + "px";
   el.style.top = item.y + "px";
+  if (item.ang != null) el.style.transform = `translate(-50%, -50%) rotate(${item.ang}rad)`;
+  else el.style.transform = "translate(-50%, -50%) rotate(45deg)";
 }
 
 function cssVar(name) {

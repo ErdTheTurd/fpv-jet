@@ -74,11 +74,21 @@ There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow 
 - Damage, crashes, respawn, score, and a saved best
 - HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, health, lock box, radar
 
+## Look previews (work in progress)
+
+Open `preview/retro.html` or `preview/full3d.html` with `?shot=dogfight|wide|pilot`. These are marketing stills for two art directions, not the playable game.
+
+Capture all preview PNGs plus in-game frames:
+
+```bash
+node preview/capture.mjs
+```
+
 ## Known gaps
 
 - The flight model is arcade. There is no fuel system, flaps, or per-part damage.
 - Lancets strafe and fire cannon. Pylons lob slow flak. They do not launch missiles, and they do not fly in formation.
-- One coast map.
+- One repeating **3200 m × 3200 m** coast tile. The world wraps like *Asteroids*: leave one edge and you re-enter on the opposite side with no barrier and no edge warning. Terrain, props, and water are drawn on a 3×3 tile ring so the horizon stays continuous.
 - Sound is procedural WebAudio only.
 - The tower and the river bridge stop you. Most other scenery does not.
 - The mouse aims only after a click. The keyboard flies either way.
