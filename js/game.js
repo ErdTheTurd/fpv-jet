@@ -114,7 +114,7 @@ export class Game {
     this.jetRoot.add(this.exterior);
     this.jetRoot.add(this.fpvRoot);
     this.scene.add(this.jetRoot);
-    this.muzzle = painted(0.2, 0.2, 0.5, PALETTE.signal, this.mats.unlit);
+    this.muzzle = painted(0.55, 0.32, 1.1, PALETTE.signal, this.mats.unlit);
     this.muzzle.position.set(0, 0.2, -3.6);
     this.muzzle.visible = false;
     this.muzzle.frustumCulled = false;
@@ -755,7 +755,7 @@ export class Game {
         hit = true;
       }
       if (hit) {
-        this.burst(pr.pos, pr.kind === "missile" ? 1.15 : 0.32);
+        this.burst(pr.pos, pr.kind === "missile" ? 4.5 : 1.1);
         if (pr.kind === "missile" || pr.kind === "flak") this.audio.explosion();
         pr.on = false;
         pr.mesh.visible = false;
@@ -785,7 +785,7 @@ export class Game {
     ent.alive = false;
     ent.mesh.visible = false;
     ent.respawn = ent.kind === "jet" ? 7.5 : 24;
-    this.burst(ent.pos, ent.kind === "jet" ? 1.7 : 1.25);
+    this.burst(ent.pos, ent.kind === "jet" ? 7 : 4.2);
     this.audio.explosion();
     const pts = ent.kind === "jet" ? 100 : 50;
     this.score += pts;
@@ -817,9 +817,9 @@ export class Game {
     this.placeRunway();
     const bob = Math.sin(this.time * 0.15);
     this.camera.up.set(0, 1, 0);
-    this.camera.position.set(-16 + bob * 0.35, AIR_H + 6, SPAWN.z - 18);
-    this.camera.lookAt(6, AIR_H + 1.3, SPAWN.z + 2);
-    this.setFov(38);
+    this.camera.position.set(26 + bob * 0.2, AIR_H + 7, SPAWN.z - 42);
+    this.camera.lookAt(-8, AIR_H + 3.2, SPAWN.z + 40);
+    this.setFov(52);
     this.followWorld();
     this.audio.engine(0, false, false);
     this.dragCool = Math.max(0, this.dragCool - dt);
@@ -831,8 +831,8 @@ export class Game {
     this.figure.rotation.y = this.pilotYaw;
     this.figure.rotation.x = this.pilotPitch;
     this.camera.up.set(0, 1, 0);
-    this.camera.position.set(1.15, 1.42, 3.15);
-    this.camera.lookAt(0, 1.2, 0);
+    this.camera.position.set(1.2, 1.12, 2.9);
+    this.camera.lookAt(0, 0.92, 0);
     this.setFov(32);
     this.audio.engine(0, false, false);
   }
@@ -1077,7 +1077,7 @@ export class Game {
     missile.add(BOX, compose(0, 0, 0.42, 0.46, 0.04, 0.18), PALETTE.brass);
     missile.add(BOX, compose(0, 0, 0.42, 0.04, 0.46, 0.18), PALETTE.brass);
     this.pools = {
-      gun: this.pool(paintedGeo(0.07, 0.07, 0.85, PALETTE.signal), 36, "gun"),
+      gun: this.pool(paintedGeo(0.12, 0.12, 1.6, PALETTE.signal), 36, "gun"),
       egun: this.pool(paintedGeo(0.07, 0.07, 0.75, PALETTE.brass), 28, "egun"),
       missile: this.pool(missile.geometry(), 6, "missile"),
       flak: this.pool(paintedGeo(0.5, 0.5, 0.5, PALETTE.rock), 10, "flak"),
@@ -1130,11 +1130,23 @@ export class Game {
 
   makeBursts() {
     const p = new Painter();
-    const cols = [PALETTE.signal, PALETTE.brass, PALETTE.ink, PALETTE.signal, PALETTE.sand];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      p.add(BOX, compose(Math.cos(a) * 0.55, (i - 2) * 0.16, Math.sin(a) * 0.55, 0.34, 0.34, 0.34, a, i * 0.2, 0.4), cols[i]);
+    const cols = [PALETTE.signal, PALETTE.sand, PALETTE.ink, PALETTE.signal, PALETTE.brass, PALETTE.field, PALETTE.sandDeep];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const r = 0.35 + (i % 4) * 0.22;
+      p.add(BOX, compose(
+        Math.cos(a) * r,
+        ((i % 5) - 2) * 0.18,
+        Math.sin(a) * r,
+        0.22 + (i % 3) * 0.12,
+        0.18 + (i % 2) * 0.1,
+        0.26,
+        a,
+        i * 0.3,
+        0.4,
+      ), cols[i % cols.length]);
     }
+    p.add(BOX, compose(0, 0.15, 0, 0.85, 0.6, 0.85), PALETTE.cloudDeep);
     const geo = p.geometry();
     this.bursts = [];
     for (let i = 0; i < 8; i++) {
@@ -1144,24 +1156,28 @@ export class Game {
       this.scene.add(mesh);
       this.bursts.push({ mesh, on: false, age: 0, life: 0.4, base: 1 });
     }
-    const smoke = paintedGeo(0.4, 0.28, 0.4, PALETTE.cloudDeep);
+    const smoke = paintedGeo(0.55, 0.4, 0.55, PALETTE.cloudDeep);
+    const chip = paintedGeo(0.22, 0.16, 0.28, PALETTE.signal);
     this.puffs = [];
-    for (let i = 0; i < 48; i++) {
-      const mesh = new THREE.Mesh(smoke, this.mats.unlit);
+    for (let i = 0; i < 64; i++) {
+      const mesh = new THREE.Mesh(i % 3 === 0 ? chip : smoke, this.mats.unlit);
       mesh.visible = false;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
-      this.puffs.push({ mesh, on: false, age: 0, life: 0.4, base: 0.4 });
+      this.puffs.push({ mesh, on: false, age: 0, life: 0.4, base: 0.4, vx: 0, vy: 0, vz: 0 });
     }
   }
 
-  puff(pos, scale, life) {
+  puff(pos, scale, life, vel) {
     const slot = this.puffs.find((item) => !item.on);
     if (!slot) return;
     slot.on = true;
     slot.age = 0;
     slot.life = life;
     slot.base = scale;
+    slot.vx = vel ? vel.x : 0;
+    slot.vy = vel ? vel.y : 1.2;
+    slot.vz = vel ? vel.z : 0;
     slot.mesh.visible = true;
     slot.mesh.position.copy(pos);
     slot.mesh.scale.setScalar(scale);
@@ -1172,18 +1188,23 @@ export class Game {
     if (!slot) slot = this.bursts.reduce((a, c) => (c.age > a.age ? c : a));
     slot.on = true;
     slot.age = 0;
-    slot.life = 0.42;
+    slot.life = 0.85;
     slot.base = scale;
     slot.mesh.visible = true;
     slot.mesh.position.copy(pos);
-    slot.mesh.scale.setScalar(scale);
+    slot.mesh.scale.setScalar(scale * 0.65);
     slot.mesh.rotation.y = Math.random() * Math.PI;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
       D.copy(pos);
-      D.x += (Math.random() - 0.5) * scale;
-      D.y += Math.random() * scale;
-      D.z += (Math.random() - 0.5) * scale;
-      this.puff(D, scale * 0.45, 0.55);
+      D.x += Math.cos(a) * scale * 0.25;
+      D.y += (i % 3) * scale * 0.08;
+      D.z += Math.sin(a) * scale * 0.25;
+      this.puff(D, scale * (i % 3 === 0 ? 0.22 : 0.4), 1.1, {
+        x: Math.cos(a) * scale * 3.2,
+        y: 2 + (i % 4) * 1.4,
+        z: Math.sin(a) * scale * 3.2,
+      });
     }
   }
 
@@ -1192,7 +1213,7 @@ export class Game {
       if (!b.on) continue;
       b.age += dt;
       const u = b.age / b.life;
-      b.mesh.scale.setScalar(b.base * (1 + u * 2.4));
+      b.mesh.scale.setScalar(b.base * (0.65 + u * 2.8));
       if (b.age >= b.life) {
         b.on = false;
         b.mesh.visible = false;
@@ -1201,8 +1222,10 @@ export class Game {
     for (const s of this.puffs) {
       if (!s.on) continue;
       s.age += dt;
-      s.mesh.scale.setScalar(s.base * (1 + s.age * 2.2));
-      s.mesh.position.y += dt * 1.5;
+      s.mesh.scale.setScalar(s.base * (1 + s.age * 1.6));
+      s.mesh.position.x += s.vx * dt;
+      s.mesh.position.y += s.vy * dt;
+      s.mesh.position.z += s.vz * dt;
       if (s.age >= s.life) {
         s.on = false;
         s.mesh.visible = false;
@@ -1275,7 +1298,7 @@ export class Game {
   frameCombat() {
     this.freezeAi = true;
     const p = this.player;
-    p.pos.set(12, 210, -700);
+    p.pos.set(12, 180, 240);
     p.quat.identity();
     p.speed = 120;
     p.throttle = 0.72;
@@ -1288,7 +1311,7 @@ export class Game {
     const e = this.enemies[0];
     e.alive = true;
     e.hp = 400;
-    e.pos.set(6, 214, -758);
+    e.pos.set(2, 184, 214);
     e.quat.identity();
     e.speed = 108;
     e.vel.set(0, 0, -108);
