@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { BOX, CONE, CYL, Painter, compose } from "./geom.js";
-import { createSky } from "./materials.js";
 import { PALETTE } from "./palette.js";
+import { assignRole, SHADOW } from "./style.js";
 import {
   AIR_H,
   ANVIL,
@@ -24,9 +24,15 @@ function put(painter, x, y, z, sx, sy, sz, color, rx = 0, ry = 0, rz = 0) {
   painter.add(BOX, compose(x, y, z, sx, sy, sz, rx, ry, rz), color);
 }
 
+function solid(geo, material, role) {
+  const mesh = new THREE.Mesh(geo, material);
+  assignRole(mesh, role, SHADOW[role] || SHADOW.none);
+  return mesh;
+}
+
 function buildWorldTile(mats) {
   const root = new THREE.Group();
-  const terrain = buildTerrain(mats.lit);
+  const terrain = buildTerrain(mats.ground);
   root.add(terrain);
 
   const props = new Painter();
@@ -38,22 +44,21 @@ function buildWorldTile(mats) {
   addShack(props);
   addWreck(props);
   addScatter(props);
-  root.add(new THREE.Mesh(props.geometry(), mats.lit));
-  root.add(new THREE.Mesh(lights.geometry(), mats.unlit));
+  root.add(solid(props.geometry(), mats.prop, "prop"));
+  root.add(solid(lights.geometry(), mats.unlit, "unlit"));
 
   const windsock = buildWindsock(mats);
   root.add(windsock);
 
-  const water = buildWater(mats.lit);
+  const water = buildWater(mats.water);
   root.add(water.mesh);
 
-  const clouds = buildClouds(mats.lit);
+  const clouds = buildClouds(mats.cloud);
   root.add(clouds);
   return { root, water, clouds, windsock };
 }
 
 export function buildWorld(mats) {
-  const sky = createSky();
   const template = buildWorldTile(mats);
   const tiles = new THREE.Group();
   const tileInstances = [];
@@ -68,7 +73,6 @@ export function buildWorld(mats) {
   const root = tiles;
   return {
     root,
-    sky,
     water: template.water,
     clouds: template.clouds,
     windsock: template.windsock,
@@ -100,7 +104,7 @@ function buildTerrain(material) {
   const flat = geo.toNonIndexed();
   geo.dispose();
   flat.computeVertexNormals();
-  const mesh = new THREE.Mesh(flat, material);
+  const mesh = solid(flat, material, "ground");
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
   return mesh;
@@ -217,12 +221,12 @@ function buildWindsock(mats) {
   const y = AIR_H;
   const pole = new Painter();
   put(pole, -26, y + 3.4, 338, 0.18, 6.8, 0.18, PALETTE.slate);
-  group.add(new THREE.Mesh(pole.geometry(), mats.lit));
+  group.add(solid(pole.geometry(), mats.prop, "prop"));
   const wag = new THREE.Group();
   wag.position.set(-26, y + 6.7, 338);
   const cloth = new Painter();
   cloth.add(CONE, compose(0, 0, -0.7, 0.28, 1.3, 0.28, -Math.PI / 2, 0, 0), PALETTE.signal);
-  wag.add(new THREE.Mesh(cloth.geometry(), mats.lit));
+  wag.add(solid(cloth.geometry(), mats.prop, "prop"));
   group.add(wag);
   group.userData.wag = wag;
   return group;
@@ -245,7 +249,7 @@ function buildWater(material) {
     colors[i * 3 + 2] = c.b;
   }
   flat.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  const mesh = new THREE.Mesh(flat, material);
+  const mesh = solid(flat, material, "water");
   mesh.frustumCulled = false;
   mesh.position.y = WATER;
   return {
@@ -287,7 +291,7 @@ function buildClouds(material) {
       ], 7, k % 2 ? PALETTE.cloud : PALETTE.cloudDeep, true, "z");
     }
   }
-  return new THREE.Mesh(p.geometry(), material);
+  return solid(p.geometry(), material, "cloud");
 }
 
 export function buildHangar(mats) {
@@ -301,11 +305,11 @@ export function buildHangar(mats) {
   }
   put(p, 0, 3.35, -1.94, 7.4, 0.1, 0.08, PALETTE.brass);
   put(p, -3.55, 1.7, -0.6, 0.14, 3.2, 2.8, PALETTE.slate);
-  group.add(new THREE.Mesh(p.geometry(), mats.lit));
+  group.add(solid(p.geometry(), mats.prop, "prop"));
   const stand = new Painter();
   stand.add(CYL, compose(0, 0.09, 0, 0.48, 0.18, 0.48), PALETTE.slate);
   stand.add(CYL, compose(0, 0.19, 0, 0.56, 0.025, 0.56), PALETTE.brass);
-  const standMesh = new THREE.Mesh(stand.geometry(), mats.lit);
+  const standMesh = solid(stand.geometry(), mats.prop, "prop");
   group.add(standMesh);
   return group;
 }

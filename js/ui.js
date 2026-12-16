@@ -86,7 +86,13 @@ export function createUI(onAction) {
     best.textContent = meta.best > 0 ? "BEST  " + meta.best : "BEST  NONE";
     document.querySelector("#pause-call").textContent = meta.callsign;
     document.querySelector("#mute-btn").textContent = meta.muted ? "SOUND" : "MUTE";
+    syncLook(meta.look);
     if (mode === "creator") fill(meta.pilot || defaultPilot());
+  }
+
+  function syncLook(id) {
+    const label = id === "retro" ? "STYLE  RETRO" : "STYLE  FULL";
+    for (const el of document.querySelectorAll("[data-act='look']")) el.textContent = label;
   }
 
   function hud(h) {
@@ -140,7 +146,7 @@ export function createUI(onAction) {
     drawRadar(radarCtx, h.heading, h.blips);
   }
 
-  return { fill, setMode, hud, readForm };
+  return { fill, setMode, hud, readForm, syncLook };
 }
 
 function prepCanvas(canvas, w, h, dpr) {
@@ -220,13 +226,18 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#e7e1d4";
 }
 
+function lookRetro() {
+  return document.documentElement.dataset.look === "retro";
+}
+
 function drawTape(ctx, deg) {
   const w = 420;
   const h = 44;
+  const retro = lookRetro();
   ctx.clearRect(0, 0, w, h);
   ctx.strokeStyle = cssVar("--ink");
   ctx.fillStyle = cssVar("--ink");
-  ctx.lineWidth = 1;
+  ctx.lineWidth = retro ? 2 : 1;
   ctx.font = "700 14px 'Big Shoulders Display'";
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
@@ -259,8 +270,9 @@ function drawRadar(ctx, heading, blips) {
   const signal = cssVar("--signal");
   const sea = cssVar("--sea");
   ctx.clearRect(0, 0, s, s);
+  const retro = lookRetro();
   ctx.strokeStyle = slate;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = retro ? 2 : 1;
   ctx.beginPath();
   ctx.arc(c, c, c - 2, 0, Math.PI * 2);
   ctx.stroke();
@@ -288,13 +300,14 @@ function drawRadar(ctx, heading, blips) {
     const x = c + right * scale;
     const y = c - ahead * scale;
     ctx.fillStyle = blip.k === "bandit" ? signal : blip.k === "home" ? sea : brass;
+    const s = retro ? 4 : 3;
     if (blip.k === "home") {
-      ctx.fillRect(x - 3, y - 3, 6, 6);
+      ctx.fillRect(x - s, y - s, s * 2, s * 2);
     } else if (blip.k === "bandit") {
-      ctx.fillRect(x - 3, y - 3, 6, 6);
+      ctx.fillRect(x - s, y - s, s * 2, s * 2);
     } else {
       ctx.strokeStyle = brass;
-      ctx.strokeRect(x - 3, y - 3, 6, 6);
+      ctx.strokeRect(x - s, y - s, s * 2, s * 2);
     }
   }
   ctx.fillStyle = ink;

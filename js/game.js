@@ -3,8 +3,26 @@ import { AudioBus } from "./audio.js";
 import { Painter, BOX, compose } from "./geom.js";
 import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, MAG } from "./flight.js";
 import { buildLancetGeos, buildPylon, buildRig, kiteMeshes, EYE } from "./jets.js";
-import { createMaterials } from "./materials.js";
 import { PALETTE } from "./palette.js";
+import {
+  aimRig,
+  applyLookChrome,
+  applyRenderer,
+  assignRole,
+  bindMaterials,
+  clearHex,
+  createFog,
+  createMaterials,
+  createRetroPresent,
+  createRig,
+  createSky,
+  loadLook,
+  saveLook,
+  setSmoothShading,
+  shadeScene,
+  SHADOW,
+  skyMaterial,
+} from "./style.js";
 import { buildPilot, defaultPilot, loadPilot, sanitizePilot, savePilot } from "./pilot.js";
 import {
   AIR_H,
@@ -90,6 +108,19 @@ export class Game {
     this.h = window.innerHeight;
     this.bridge = bridgeSpec();
 
+    this.lookId = loadLook();
+    setSmoothShading(this.lookId === "full");
+    this.kits = {
+      full: createMaterials("full"),
+      retro: createMaterials("retro"),
+    };
+    this.mats = this.kits[this.lookId];
+    this.skyMats = {
+      full: skyMaterial("full"),
+      retro: skyMaterial("retro"),
+    };
+    applyLookChrome(this.lookId);
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -97,20 +128,31 @@ export class Game {
       failIfMajorPerformanceCaveat: false,
       stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.setClearColor(PALETTE.skyHorizon, 1);
+    this.renderer.setPixelRatio(this.lookId === "retro" ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
+    applyRenderer(this.renderer, this.lookId);
+    this.present = createRetroPresent(this.renderer);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(PALETTE.skyHorizon);
+    this.scene.background = new THREE.Color(clearHex(this.lookId, "title"));
+    this.fogFull = createFog("full");
+    this.scene.fog = this.lookId === "full" ? this.fogFull : null;
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.05, 14000);
     this.scene.add(this.camera);
     this.streaks = makeStreaks();
     this.camera.add(this.streaks);
 
-    this.mats = createMaterials();
+    this.rigs = {
+      full: createRig("full", { shadows: true, mapSize: 1024, extent: 780 }),
+      retro: createRig("retro"),
+    };
+    this.scene.add(this.rigs.full.group);
+    this.scene.add(this.rigs.retro.group);
+    this.rigs.full.group.visible = this.lookId === "full";
+    this.rigs.retro.group.visible = this.lookId === "retro";
+
     this.world = buildWorld(this.mats);
+    this.world.sky = createSky(this.lookId);
+    this.world.sky.material = this.skyMats[this.lookId];
     this.scene.add(this.world.root);
     this.scene.add(this.world.sky);
 
@@ -148,6 +190,7 @@ export class Game {
     this.resize();
     this.setMode("title");
 
+    this.viewLock = null;
     this.debug = new URLSearchParams(location.search).has("debug");
     window.__FPV_READY = true;
     if (this.debug) window.__fpv = this;
@@ -163,7 +206,12 @@ export class Game {
       else if (this.mode === "title") this.updateTitle(dt);
       else if (this.mode === "creator") this.updateCreator(dt);
       this.applyVisibility();
-      this.renderer.render(this.scene, this.camera);
+      this.aimSun();
+      if (this.lookId === "retro") this.present.render(this.scene, this.camera);
+      else {
+        this.renderer.setRenderTarget(null);
+        this.renderer.render(this.scene, this.camera);
+      }
       requestAnimationFrame(this.frame);
     };
     requestAnimationFrame(this.frame);
@@ -255,6 +303,7 @@ export class Game {
     if (e.code === "KeyF") this.tryMissile();
     if (e.code === "KeyR") this.requestReload();
     if (e.code === "KeyM") this.toggleMute();
+    if (e.code === "KeyV" && !e.repeat) this.toggleLook();
   }
 
   handle(action, payload) {
@@ -277,6 +326,10 @@ export class Game {
     }
     if (action === "mute") {
       this.toggleMute();
+      return;
+    }
+    if (action === "look") {
+      this.toggleLook();
       return;
     }
     if (action === "pilot") {
@@ -315,7 +368,46 @@ export class Game {
       muted: this.muted,
       pilot: this.pilot,
       score: this.score,
+      look: this.lookId,
     };
+  }
+
+  toggleLook() {
+    this.applyLook(this.lookId === "retro" ? "full" : "retro");
+  }
+
+  applyLook(id) {
+    const next = id === "retro" ? "retro" : "full";
+    this.lookId = next;
+    this.mats = this.kits[next];
+    setSmoothShading(next === "full");
+    saveLook(next);
+    bindMaterials(this.scene, this.mats);
+    shadeScene(this.scene, next === "full");
+    if (this.world && this.world.sky) this.world.sky.material = this.skyMats[next];
+    this.rigs.full.group.visible = next === "full";
+    this.rigs.retro.group.visible = next === "retro";
+    this.scene.fog = next === "full" ? this.fogFull : null;
+    applyRenderer(this.renderer, next);
+    this.renderer.setPixelRatio(next === "retro" ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
+    this.resize();
+    applyLookChrome(next);
+    this.applyClear();
+    if (this.ui && this.ui.syncLook) this.ui.syncLook(next);
+    if (this.mode === "play" && this.player && this.player.alive) {
+      this.say(next === "retro" ? "RETRO" : "FULL 3D");
+    }
+  }
+
+  applyClear() {
+    const hex = clearHex(this.lookId, this.mode);
+    this.scene.background.set(hex);
+    this.renderer.setClearColor(hex, 1);
+  }
+
+  aimSun() {
+    if (this.lookId !== "full") return;
+    aimRig(this.rigs.full, this.camera.position);
   }
 
   setMode(mode) {
@@ -328,18 +420,12 @@ export class Game {
     if (mode === "title") {
       this.placeRunway();
       this.applyLivery(this.pilot);
-      this.scene.background.set(PALETTE.skyHorizon);
-      this.renderer.setClearColor(PALETTE.skyHorizon, 1);
       this.setFov(48);
     } else if (mode === "creator") {
-      this.scene.background.set(PALETTE.field);
-      this.renderer.setClearColor(PALETTE.field, 1);
       this.setFov(36);
       this.refreshPilot();
-    } else {
-      this.scene.background.set(PALETTE.skyHorizon);
-      this.renderer.setClearColor(PALETTE.skyHorizon, 1);
     }
+    this.applyClear();
     this.ui.setMode(mode, this.meta());
     this.applyVisibility();
   }
@@ -874,6 +960,15 @@ export class Game {
 
   updateCamera(dt = 0.016) {
     const p = this.player;
+    if (this.viewLock) {
+      const v = this.viewLock;
+      this.camera.position.set(v.x, v.y, v.z);
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(v.lx, v.ly, v.lz);
+      this.setFov(v.fov || 48);
+      if (this.streaks) this.streaks.visible = false;
+      return;
+    }
     if (!p.alive) {
       A.set(0, 0.4, 1).applyQuaternion(p.quat);
       this.camera.position.copy(p.pos).addScaledVector(A, 16);
@@ -1089,8 +1184,9 @@ export class Game {
     ];
     slots.forEach((slot, i) => {
       const mesh = new THREE.Group();
-      mesh.add(new THREE.Mesh(geos.lit, this.mats.lit));
-      mesh.add(new THREE.Mesh(geos.unlit, this.mats.unlit));
+      mesh.add(mark(geos.lit, this.mats.lit, "lit", SHADOW.lit));
+      mesh.add(mark(geos.unlit, this.mats.unlit, "unlit", SHADOW.unlit));
+      mesh.add(mark(geos.canopy, this.mats.canopy, "canopy", SHADOW.canopy));
       mesh.position.set(slot[0], slot[1], slot[2]);
       LOOK.position.copy(mesh.position);
       LOOK.up.set(0, 1, 0);
@@ -1201,7 +1297,7 @@ export class Game {
   pool(geo, count, kind) {
     const list = [];
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(geo, this.mats.unlit);
+      const mesh = mark(geo, this.mats.unlit, "unlit", SHADOW.none);
       mesh.visible = false;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
@@ -1251,7 +1347,7 @@ export class Game {
     const geo = p.geometry();
     this.bursts = [];
     for (let i = 0; i < 8; i++) {
-      const mesh = new THREE.Mesh(geo, this.mats.unlit);
+      const mesh = mark(geo, this.mats.unlit, "unlit", SHADOW.none);
       mesh.visible = false;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
@@ -1260,7 +1356,7 @@ export class Game {
     const smoke = paintedGeo(0.4, 0.28, 0.4, PALETTE.cloudDeep);
     this.puffs = [];
     for (let i = 0; i < 48; i++) {
-      const mesh = new THREE.Mesh(smoke, this.mats.unlit);
+      const mesh = mark(smoke, this.mats.unlit, "unlit", SHADOW.none);
       mesh.visible = false;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
@@ -1383,6 +1479,11 @@ export class Game {
     if (this.rig) this.rig.visible = play && this.player.alive;
     for (const e of this.enemies) e.mesh.visible = play && e.alive;
     for (const t of this.pylons) t.mesh.visible = !creator && t.alive;
+    if (this.viewLock && this.viewLock.external && !creator) {
+      this.exterior.visible = true;
+      this.fpvRoot.visible = false;
+      if (this.rig) this.rig.visible = false;
+    }
   }
 
   frameCombat() {
@@ -1500,8 +1601,14 @@ function makeStreaks() {
   return lines;
 }
 
+function mark(geo, material, role, shadow) {
+  const mesh = new THREE.Mesh(geo, material);
+  assignRole(mesh, role, shadow);
+  return mesh;
+}
+
 function painted(sx, sy, sz, color, material) {
-  return new THREE.Mesh(paintedGeo(sx, sy, sz, color), material);
+  return mark(paintedGeo(sx, sy, sz, color), material, "unlit", SHADOW.none);
 }
 
 function paintedGeo(sx, sy, sz, color) {

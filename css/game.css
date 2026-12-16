@@ -608,6 +608,54 @@ button.swatch[aria-pressed="true"] {
 
 #death h2 { font-size: 4rem; margin: 4px 0 8px; }
 
+html[data-look="retro"] #cross span:nth-child(1),
+html[data-look="retro"] #cross span:nth-child(2) {
+  height: 3px;
+  width: 10px;
+  top: 12px;
+}
+
+html[data-look="retro"] #cross span:nth-child(3),
+html[data-look="retro"] #cross span:nth-child(4) {
+  width: 3px;
+  height: 10px;
+  left: 12px;
+}
+
+html[data-look="retro"] .bar,
+html[data-look="retro"] #hp,
+html[data-look="retro"] #lockmeter,
+html[data-look="retro"] #pips b {
+  border-width: 2px;
+}
+
+html[data-look="retro"] #hp { height: 14px; }
+
+html[data-look="retro"] #trackbox i:nth-child(1) { border-top-width: 3px; border-left-width: 3px; }
+html[data-look="retro"] #trackbox i:nth-child(2) { border-top-width: 3px; border-right-width: 3px; }
+html[data-look="retro"] #trackbox i:nth-child(3) { border-bottom-width: 3px; border-left-width: 3px; }
+html[data-look="retro"] #trackbox i:nth-child(4) { border-bottom-width: 3px; border-right-width: 3px; }
+
+html[data-look="retro"] .num,
+html[data-look="retro"] #hdg b,
+html[data-look="retro"] #ident,
+html[data-look="retro"] #scoreblock,
+html[data-look="retro"] #gun,
+html[data-look="retro"] #hint,
+html[data-look="retro"] #toast,
+html[data-look="retro"] #locktext,
+html[data-look="retro"] #trackbox span {
+  text-shadow: none;
+}
+
+html[data-look="retro"] #edge { filter: none; }
+
+html[data-look="retro"] #tele b,
+html[data-look="retro"] #hdg b,
+html[data-look="retro"] #scoreblock b {
+  font-weight: 800;
+}
+
 @media (max-width: 800px) {
   h1 { font-size: 4.2rem; }
   #title, #creator, #pause { grid-template-columns: 1fr; }
