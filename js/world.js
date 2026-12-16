@@ -4,13 +4,18 @@ import { createSky } from "./materials.js";
 import { PALETTE } from "./palette.js";
 import {
   AIR_H,
+  ANVIL,
+  HARBOR,
   SPAWN,
   TOWER,
+  TOWN,
   WATER,
+  WORLD_D,
+  WORLD_W,
   bridgeSpec,
   hash2,
-  onAirfield,
   onRunway,
+  shoreX,
   terrainHeight,
   terrainTint,
 } from "./terrain.js";
@@ -19,10 +24,8 @@ function put(painter, x, y, z, sx, sy, sz, color, rx = 0, ry = 0, rz = 0) {
   painter.add(BOX, compose(x, y, z, sx, sy, sz, rx, ry, rz), color);
 }
 
-export function buildWorld(mats) {
+function buildWorldTile(mats) {
   const root = new THREE.Group();
-  const sky = createSky();
-
   const terrain = buildTerrain(mats.lit);
   root.add(terrain);
 
@@ -30,8 +33,6 @@ export function buildWorld(mats) {
   const lights = new Painter();
   addRunway(props);
   addTown(props);
-  addHangar(props);
-  addSurf(props);
   addTower(props, lights);
   addBridge(props);
   addShack(props);
@@ -48,14 +49,39 @@ export function buildWorld(mats) {
 
   const clouds = buildClouds(mats.lit);
   root.add(clouds);
+  return { root, water, clouds, windsock };
+}
 
-  return { root, sky, water, clouds, windsock };
+export function buildWorld(mats) {
+  const sky = createSky();
+  const template = buildWorldTile(mats);
+  const tiles = new THREE.Group();
+  const tileInstances = [];
+  for (let iz = -1; iz <= 1; iz++) {
+    for (let ix = -1; ix <= 1; ix++) {
+      const tile = template.root.clone(true);
+      tile.userData.tile = [ix, iz];
+      tiles.add(tile);
+      tileInstances.push(tile);
+    }
+  }
+  const root = tiles;
+  return {
+    root,
+    sky,
+    water: template.water,
+    clouds: template.clouds,
+    windsock: template.windsock,
+    tiles: tileInstances,
+    tileSize: [WORLD_W, WORLD_D],
+  };
 }
 
 function buildTerrain(material) {
-  const seg = 200;
-  const size = 10000;
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
+  const seg = 128;
+  const sizeX = WORLD_W;
+  const sizeZ = WORLD_D;
+  const geo = new THREE.PlaneGeometry(sizeX, sizeZ, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -98,76 +124,34 @@ function addRunway(p) {
   put(p, -9, y + 0.07, 40, 2.4, 0.03, 14, PALETTE.field);
 }
 
-function addHangar(p) {
-  const y = AIR_H;
-  // Dark shed beside the south threshold, large enough to read from the title camera.
-  put(p, -34, y + 6.2, 418, 36, 12.4, 20, PALETTE.slate);
-  put(p, -34, y + 12.6, 418, 38, 0.7, 22, PALETTE.sandDeep);
-  put(p, -34, y + 8.4, 418, 37.2, 0.35, 0.4, PALETTE.signal);
-  put(p, -34, y + 4.2, 407.6, 14, 7.2, 0.5, PALETTE.field);
-  put(p, -46, y + 7, 407.4, 0.35, 0.5, 0.2, PALETTE.signal);
-  for (let i = 0; i < 5; i++) {
-    put(p, -50 + i * 8, y + 11.2, 407.5, 0.35, 0.35, 0.35, PALETTE.hullDeep);
-  }
-  put(p, 48, y + 3.4, 250, 16, 6.8, 12, PALETTE.rockDark);
-  put(p, 48, y + 7, 250, 17, 0.4, 13, PALETTE.sand);
-}
-
-function addSurf(p) {
-  let n = 0;
-  for (let i = -18; i <= 18; i++) {
-    const x = i * 28;
-    const z = 760 + (i % 3) * 8;
-    put(p, x, WATER + 0.2, z, 12 + (i % 4), 0.16, 2.4, PALETTE.ink);
-    if (i % 2 === 0) put(p, x + 6, WATER + 0.12, z + 18, 7, 0.1, 1.6, PALETTE.hull);
-    n++;
-  }
-  for (let iz = -10; iz <= 8 && n < 90; iz++) {
-    for (let ix = -8; ix <= 2 && n < 90; ix++) {
-      const x = ix * 180 - 900;
-      const z = iz * 160 - 200;
-      const h = terrainHeight(x, z);
-      if (h < WATER - 0.4 || h > WATER + 1.8) continue;
-      put(p, x, WATER + 0.15, z, 9, 0.12, 3, PALETTE.ink);
-      n++;
-    }
-  }
-}
-
 function addTown(p) {
-  const spots = [
-    [-980, 80, 6, 4, 8],
-    [-940, 120, 4, 7, 5],
-    [-1010, 40, 5, 3, 6],
-    [-900, 20, 8, 5, 10],
-    [-860, -40, 3, 6, 4],
+  const blocks = [
+    [0, 0, 9, 6, 11, PALETTE.sandDeep],
+    [16, 8, 6, 11, 7, PALETTE.hullDeep],
+    [-14, 10, 7, 4, 8, PALETTE.slate],
+    [8, -16, 5, 8, 5, PALETTE.rockDark],
+    [-8, -14, 4, 14, 4, PALETTE.field],
+    [22, -6, 8, 3, 6, PALETTE.sand],
   ];
-  for (const [x, z, w, h, d] of spots) {
-    const ground = Math.max(terrainHeight(x, z), WATER);
-    if (ground > 40) continue;
-    put(p, x, ground + h * 0.5, z, w, h, d, h > 5 ? PALETTE.sandDeep : PALETTE.hullDeep);
-    put(p, x, ground + h + 0.15, z, w * 1.05, 0.3, d * 1.05, PALETTE.field);
+  for (const [dx, dz, w, h, d, color] of blocks) {
+    const x = TOWN.x + dx;
+    const z = TOWN.z + dz;
+    const ground = terrainHeight(x, z);
+    put(p, x, ground + h * 0.5, z, w, h, d, color);
+    put(p, x, ground + h + 0.2, z, w + 0.6, 0.4, d + 0.6, PALETTE.slate);
   }
-  put(p, -1100, WATER + 0.4, -40, 3, 0.8, 14, PALETTE.hullDeep, 0.05, 0.4, 0);
-  put(p, -1096, WATER + 1.6, -34, 0.2, 2.2, 0.2, PALETTE.slate);
-  // Apron sheds and a coaster just off the south shore, in the title view.
-  const shore = [
-    [210, 560, 7, 5, 8],
-    [236, 590, 5, 8, 6],
-    [188, 610, 9, 4, 7],
-    [260, 540, 4, 6, 5],
-  ];
-  for (const [x, z, w, h, d] of shore) {
-    const ground = Math.max(terrainHeight(x, z), WATER);
-    put(p, x, ground + h * 0.5, z, w, h, d, PALETTE.sandDeep);
-    put(p, x, ground + h + 0.2, z, w + 0.4, 0.35, d + 0.4, PALETTE.field);
-  }
-  put(p, -70, WATER + 1.1, 860, 5, 1.6, 22, PALETTE.hullDeep, 0.04, 0.15, 0);
-  put(p, -68, WATER + 3.2, 852, 0.35, 3.4, 0.35, PALETTE.slate);
-  put(p, 90, WATER + 0.8, 980, 4, 1.3, 16, PALETTE.slate, -0.05, -0.4, 0);
-  put(p, 120, WATER + 0.5, 790, 3.2, 1.4, 3.2, PALETTE.rock);
-  put(p, -20, WATER + 0.4, 800, 2.4, 1.1, 2.2, PALETTE.rockDark, 0.2, 0.4, 0.1);
-  put(p, 40, WATER + 0.35, 830, 1.8, 0.9, 2.6, PALETTE.rock, 0.4, 0.2, 0);
+  const hx = HARBOR.x;
+  const hz = HARBOR.z;
+  const hy = Math.max(terrainHeight(hx, hz), WATER);
+  put(p, hx, hy + 0.4, hz, 8, 0.5, 36, PALETTE.slate);
+  put(p, hx - 6, WATER + 1.2, hz + 20, 4, 1.4, 18, PALETTE.hullDeep, 0.04, 0.2, 0);
+  put(p, hx + 10, WATER + 0.9, hz - 16, 3.2, 1.1, 12, PALETTE.sandDeep, -0.03, -0.3, 0);
+  const lx = shoreX(-640) + 28;
+  const lz = -640;
+  const lh = terrainHeight(lx, lz);
+  put(p, lx, lh + 7, lz, 2.2, 14, 2.2, PALETTE.ink);
+  put(p, lx, lh + 14.4, lz, 3.4, 0.6, 3.4, PALETTE.signal);
+  put(p, ANVIL.x, terrainHeight(ANVIL.x, ANVIL.z) + 1.2, ANVIL.z, 6, 2.2, 6, PALETTE.sand);
 }
 
 const RUNWAY_CENTER = { x: 0, z: 140 };
@@ -202,42 +186,29 @@ function addShack(p) {
 }
 
 function addWreck(p) {
-  const x = -1720;
-  const z = -360;
-  if (terrainHeight(x, z) > WATER + 1) return;
-  put(p, x, WATER - 0.2, z, 4.5, 1.6, 16, PALETTE.hullDeep, 0.08, 0.5, 0.2);
-  put(p, x + 1, WATER + 1.4, z - 3, 0.3, 2.4, 0.3, PALETTE.rockDark);
+  const x = shoreX(40) - 80;
+  const z = 40;
+  put(p, x, WATER - 0.1, z, 4.2, 1.5, 14, PALETTE.hullDeep, 0.1, 0.6, 0.15);
+  put(p, x + 1, WATER + 1.3, z - 2, 0.28, 2.2, 0.28, PALETTE.rockDark);
 }
 
 function addScatter(p) {
-  let trees = 0;
-  let rocks = 0;
-  const bridge = bridgeSpec();
-  for (let iz = -16; iz <= 16; iz++) {
-    for (let ix = -16; ix <= 16; ix++) {
-      const jx = hash2(ix, iz);
-      const jz = hash2(iz + 4, ix - 2);
-      const x = ix * 230 + (jx - 0.5) * 170;
-      const z = iz * 230 + (jz - 0.5) * 170;
-      if (onAirfield(x, z)) continue;
-      if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22) continue;
-      if (Math.abs(x - bridge.x) < 30 && Math.abs(z - bridge.z) < bridge.halfAcross + 10) continue;
-      const h = terrainHeight(x, z);
-      if (h < WATER + 2) continue;
-      const slope = Math.hypot(terrainHeight(x + 16, z) - h, terrainHeight(x, z + 16) - h) / 16;
-      if (trees < 200 && slope < 0.33 && h < 78 && jx > 0.55) {
-        const s = 0.75 + jz * 0.7;
-        const trunk = h + 0.35 * s;
-        put(p, x, trunk, z, 0.18 * s, 0.7 * s, 0.18 * s, PALETTE.rockDark);
-        p.add(CONE, compose(x, h + 1.15 * s, z, 0.62 * s, 1.25 * s, 0.62 * s), jx > 0.78 ? PALETTE.scrubDeep : PALETTE.scrub);
-        trees++;
-      } else if (rocks < 70 && (slope > 0.38 || h > 120) && jz > 0.4) {
-        const s = 0.8 + jx * 1.6;
-        put(p, x, h + 0.4 * s, z, 1.1 * s, 0.7 * s, 0.9 * s, PALETTE.rock, jx, jz * 2, jx * 1.4);
-        if (jx > 0.7) put(p, x + 0.6, h + 0.7 * s, z - 0.3, 0.6 * s, 0.5 * s, 0.55 * s, PALETTE.rockDark, jz, 0.4, 0);
-        rocks++;
-      }
-    }
+  const grove = [
+    [520, 180], [548, 210], [500, 230], [560, 160], [490, 150],
+    [700, 200], [730, 240], [680, 260],
+  ];
+  for (const [x, z] of grove) {
+    const h = terrainHeight(x, z);
+    if (h < WATER + 2) continue;
+    put(p, x, h + 0.5, z, 0.22, 0.9, 0.22, PALETTE.rockDark);
+    p.add(CONE, compose(x, h + 1.5, z, 0.7, 1.4, 0.7), PALETTE.scrub);
+  }
+  const rocks = [
+    [900, -500], [1120, -700], [980, -1100], [1200, -1400], [860, -900],
+  ];
+  for (const [x, z] of rocks) {
+    const h = terrainHeight(x, z);
+    put(p, x, h + 1.1, z, 2.4, 1.6, 1.8, PALETTE.rock, 0.2, 0.4, 0.1);
   }
 }
 
@@ -258,8 +229,8 @@ function buildWindsock(mats) {
 }
 
 function buildWater(material) {
-  const seg = 36;
-  const size = 7000;
+  const seg = 28;
+  const size = Math.max(WORLD_W, WORLD_D) + 120;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const flat = geo.toNonIndexed();
@@ -297,19 +268,6 @@ function buildWater(material) {
 
 function buildClouds(material) {
   const p = new Painter();
-  const near = [
-    [50, 78, 470, 22, 6],
-    [-40, 96, 540, 16, 4],
-    [120, 64, 360, 28, 5],
-    [-110, 110, 300, 12, 8],
-  ];
-  for (const [x, y, z, rx, ry] of near) {
-    p.loft([
-      { x, y, z: z - rx, rx: rx * 0.3, ry: ry * 0.35 },
-      { x, y: y + ry * 0.4, z, rx, ry },
-      { x: x + rx * 0.2, y, z: z + rx * 0.7, rx: rx * 0.25, ry: ry * 0.3 },
-    ], 6, PALETTE.cloud, true, "z");
-  }
   for (let i = 0; i < 8; i++) {
     const x = (hash2(i, 3) - 0.5) * 3400;
     const z = (hash2(3, i) - 0.5) * 3400;
@@ -353,6 +311,15 @@ export function buildHangar(mats) {
 }
 
 export function updateWorld(world, time, x, z) {
+  const [w, d] = world.tileSize || [WORLD_W, WORLD_D];
+  const anchorX = Math.round(x / w) * w;
+  const anchorZ = Math.round(z / d) * d;
+  if (world.tiles) {
+    for (const tile of world.tiles) {
+      const [ix, iz] = tile.userData.tile;
+      tile.position.set(anchorX + ix * w, 0, anchorZ + iz * d);
+    }
+  }
   world.water.update(time, x, z);
   world.clouds.position.x = Math.sin(time * 0.05) * 36;
   world.clouds.position.z = Math.cos(time * 0.04) * 24;

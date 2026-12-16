@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FPV Jet — Retro 3D preview</title>
+  <style>
+    @font-face {
+      font-family: "Big Shoulders Display";
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+      src: url("../fonts/big-shoulders-display-latin-700-normal.woff2") format("woff2");
+    }
+    html, body {
+      margin: 0;
+      background: #0a0c10;
+      overflow: hidden;
+    }
+    #view {
+      display: block;
+      width: 1280px;
+      height: 960px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #hud { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="view" width="1280" height="960"></canvas>
+  <canvas id="hud"></canvas>
+  <script type="module" src="./retro.js"></script>
+</body>
+</html>
