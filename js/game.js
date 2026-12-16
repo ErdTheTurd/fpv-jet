@@ -1,0 +1,1314 @@
+import * as THREE from "../vendor/three/three.module.min.js";
+import { AudioBus } from "./audio.js";
+import { Painter, BOX, compose } from "./geom.js";
+import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, MAG } from "./flight.js";
+import { buildLancetGeos, buildPylon, buildRig, kiteMeshes, EYE } from "./jets.js";
+import { createMaterials } from "./materials.js";
+import { PALETTE } from "./palette.js";
+import { buildPilot, defaultPilot, loadPilot, sanitizePilot, savePilot } from "./pilot.js";
+import {
+  AIR_H,
+  AIR_SPAWN,
+  COMBAT,
+  GEAR,
+  PYLONS,
+  SPAWN,
+  TOWER,
+  bridgeSpec,
+  surfaceY,
+  terrainHeight,
+} from "./terrain.js";
+import { clamp, storageGet, storageSet } from "./util.js";
+import { buildHangar, buildWorld, updateWorld } from "./world.js";
+
+const A = new THREE.Vector3();
+const B = new THREE.Vector3();
+const C = new THREE.Vector3();
+const D = new THREE.Vector3();
+const E = new THREE.Vector3();
+const LOOK = new THREE.Object3D();
+
+const LOCK_TIME = 0.7;
+const BEST_KEY = "fpvjet.best.v1";
+const MUTE_KEY = "fpvjet.mute.v1";
+
+const REASON = {
+  GROUND: "TERRAIN",
+  SEA: "SEA",
+  GUN: "GUNFIRE",
+  FLAK: "FLAK",
+  RAM: "COLLISION",
+  STRUCTURE: "STRUCTURE",
+};
+
+export class Game {
+  constructor(canvas, ui) {
+    this.canvas = canvas;
+    this.ui = ui;
+    this.mode = "title";
+    this.time = 0;
+    this.last = 0;
+    this.score = 0;
+    this.best = Number(storageGet(BEST_KEY)) || 0;
+    this.muted = storageGet(MUTE_KEY) === "1";
+    this.audio = new AudioBus();
+    this.audio.setMuted(this.muted);
+    this.pilot = loadPilot();
+    this.keys = new Set();
+    this.firing = false;
+    this.nudge = 0;
+    this.mqx = 0;
+    this.mqy = 0;
+    this.dragging = false;
+    this.dragCool = 0;
+    this.pilotYaw = 0.55;
+    this.pilotPitch = 0;
+    this.lastX = 0;
+    this.lastY = 0;
+    this.wasLocked = false;
+    this.lock = null;
+    this.lockT = 0;
+    this.lockBeep = 0;
+    this.hadLock = false;
+    this.toast = "";
+    this.toastAge = 2;
+    this.hurt = 0;
+    this.hitMark = 0;
+    this.muzzleT = 0;
+    this.deathT = 0;
+    this.deathReason = "";
+    this.freezeAi = false;
+    this.holdPose = false;
+    this.boosting = false;
+    this.w = window.innerWidth;
+    this.h = window.innerHeight;
+    this.bridge = bridgeSpec();
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: false,
+      stencil: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setClearColor(PALETTE.skyHorizon, 1);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(PALETTE.skyHorizon);
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.05, 14000);
+    this.scene.add(this.camera);
+
+    this.mats = createMaterials();
+    this.world = buildWorld(this.mats);
+    this.scene.add(this.world.root);
+    this.scene.add(this.world.sky);
+
+    this.player = createPlayer();
+    this.jetRoot = new THREE.Group();
+    this.exterior = new THREE.Group();
+    this.fpvRoot = new THREE.Group();
+    this.jetRoot.add(this.exterior);
+    this.jetRoot.add(this.fpvRoot);
+    this.scene.add(this.jetRoot);
+    this.muzzle = painted(0.2, 0.2, 0.5, PALETTE.signal, this.mats.unlit);
+    this.muzzle.position.set(0, 0.2, -3.6);
+    this.muzzle.visible = false;
+    this.muzzle.frustumCulled = false;
+    this.fpvRoot.add(this.muzzle);
+    this.rig = null;
+
+    this.enemies = [];
+    this.pylons = [];
+    this.spawnActors();
+    this.makePools();
+    this.makeBursts();
+
+    this.pilotRoot = new THREE.Group();
+    this.pilotRoot.add(buildHangar(this.mats));
+    this.figure = new THREE.Group();
+    this.figure.position.y = 0.2;
+    this.pilotRoot.add(this.figure);
+    this.scene.add(this.pilotRoot);
+    this.figureMesh = null;
+
+    this.applyLivery(this.pilot);
+    this.refreshPilot();
+    this.bind();
+    this.resize();
+    this.setMode("title");
+
+    this.debug = new URLSearchParams(location.search).has("debug");
+    window.__FPV_READY = true;
+    if (this.debug) window.__fpv = this;
+  }
+
+  start() {
+    this.last = performance.now();
+    this.frame = (now) => {
+      const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      this.time += dt;
+      if (this.mode === "play") this.updatePlay(dt);
+      else if (this.mode === "title") this.updateTitle(dt);
+      else if (this.mode === "creator") this.updateCreator(dt);
+      this.applyVisibility();
+      this.renderer.render(this.scene, this.camera);
+      requestAnimationFrame(this.frame);
+    };
+    requestAnimationFrame(this.frame);
+  }
+
+  resize() {
+    this.w = window.innerWidth;
+    this.h = window.innerHeight;
+    this.renderer.setSize(this.w, this.h, false);
+    this.camera.aspect = this.w / Math.max(1, this.h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  bind() {
+    window.addEventListener("resize", () => this.resize());
+    window.addEventListener("keydown", (e) => this.onKey(e, true));
+    window.addEventListener("keyup", (e) => this.onKey(e, false));
+    window.addEventListener("blur", () => {
+      this.keys.clear();
+      this.firing = false;
+      if (this.mode === "play" && this.player.alive) this.setMode("pause");
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && this.mode === "play" && this.player.alive) this.setMode("pause");
+    });
+    window.addEventListener("wheel", (e) => {
+      if (this.mode !== "play") return;
+      e.preventDefault();
+      this.nudge += -Math.sign(e.deltaY) * 0.07;
+    }, { passive: false });
+    window.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement !== this.canvas) return;
+      this.mqx = clamp(this.mqx + e.movementX * 0.0042, -1.3, 1.3);
+      this.mqy = clamp(this.mqy + -e.movementY * 0.0033, -1.0, 1.0);
+    });
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "play" || !this.player.alive) return;
+      if (document.pointerLockElement !== this.canvas) {
+        this.canvas.requestPointerLock();
+        return;
+      }
+      if (e.button === 0) this.firing = true;
+      if (e.button === 2) this.tryMissile();
+    });
+    window.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "creator") return;
+      if (e.target.closest && e.target.closest("button, input, .plate, a")) return;
+      this.dragging = true;
+      this.dragCool = 1;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!this.dragging || this.mode !== "creator") return;
+      this.pilotYaw += (e.clientX - this.lastX) * 0.01;
+      this.pilotPitch = clamp(this.pilotPitch + (e.clientY - this.lastY) * 0.004, -0.4, 0.5);
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+    });
+    window.addEventListener("pointerup", (e) => {
+      this.dragging = false;
+      if (e.button === 0) this.firing = false;
+    });
+    document.addEventListener("pointerlockchange", () => {
+      const locked = document.pointerLockElement === this.canvas;
+      if (!locked && this.wasLocked && this.mode === "play" && this.player.alive) this.setMode("pause");
+      this.wasLocked = locked;
+    });
+  }
+
+  onKey(e, down) {
+    if (e.target instanceof HTMLInputElement) return;
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+    if (e.code === "Escape" && down) {
+      if (this.mode === "creator") this.setMode("title");
+      else if (this.mode === "play" && this.player.alive) this.setMode("pause");
+      return;
+    }
+    if (down && e.repeat && (e.code === "KeyF" || e.code === "KeyR" || e.code === "KeyM")) return;
+    if (down) this.keys.add(e.code);
+    else this.keys.delete(e.code);
+    if (!down) {
+      if (e.code === "Space") this.firing = false;
+      return;
+    }
+    if (e.code === "Space") this.firing = true;
+    if (e.code === "KeyF") this.tryMissile();
+    if (e.code === "KeyR") this.requestReload();
+    if (e.code === "KeyM") this.toggleMute();
+  }
+
+  handle(action, payload) {
+    if (action !== "draft") {
+      this.audio.resume();
+      this.audio.ui();
+    }
+    if (action === "draft") {
+      this.pilot = sanitizePilot(payload);
+      savePilot(this.pilot);
+      if (this.mode === "creator") this.refreshPilot();
+      return;
+    }
+    if (action === "stock") {
+      this.pilot = defaultPilot();
+      savePilot(this.pilot);
+      this.ui.fill(this.pilot);
+      this.refreshPilot();
+      return;
+    }
+    if (action === "mute") {
+      this.toggleMute();
+      return;
+    }
+    if (action === "pilot") {
+      this.commitBest();
+      this.setMode("creator");
+      return;
+    }
+    if (action === "title") {
+      this.commitBest();
+      this.setMode("title");
+      return;
+    }
+    if (action === "resume") {
+      if (this.mode === "pause") {
+        this.setMode("play");
+        this.canvas.requestPointerLock();
+      }
+      return;
+    }
+    if (action === "fly" || action === "air") {
+      this.startSortie(action === "air" ? "air" : "runway");
+    }
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.audio.setMuted(this.muted);
+    storageSet(MUTE_KEY, this.muted ? "1" : "0");
+    this.ui.setMode(this.mode, this.meta());
+  }
+
+  meta() {
+    return {
+      callsign: this.pilot.callsign,
+      best: this.best,
+      muted: this.muted,
+      pilot: this.pilot,
+      score: this.score,
+    };
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    if (mode !== "play") {
+      this.firing = false;
+      this.hideTransient();
+    }
+    if (mode === "pause" && document.pointerLockElement) document.exitPointerLock();
+    if (mode === "title") {
+      this.placeRunway();
+      this.applyLivery(this.pilot);
+      this.scene.background.set(PALETTE.skyHorizon);
+      this.renderer.setClearColor(PALETTE.skyHorizon, 1);
+      this.setFov(48);
+    } else if (mode === "creator") {
+      this.scene.background.set(PALETTE.field);
+      this.renderer.setClearColor(PALETTE.field, 1);
+      this.setFov(36);
+      this.refreshPilot();
+    } else {
+      this.scene.background.set(PALETTE.skyHorizon);
+      this.renderer.setClearColor(PALETTE.skyHorizon, 1);
+    }
+    this.ui.setMode(mode, this.meta());
+    this.applyVisibility();
+  }
+
+  setFov(fov) {
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  startSortie(kind) {
+    this.score = 0;
+    this.toast = "";
+    this.lock = null;
+    this.lockT = 0;
+    this.freezeAi = false;
+    this.holdPose = false;
+    this.firing = false;
+    refill(this.player, 0);
+    this.resetActors();
+    this.hideTransient();
+    this.applyLivery(this.pilot);
+    if (kind === "air") this.placeAir();
+    else this.placeRunway();
+    this.setMode("play");
+    this.canvas.requestPointerLock();
+    this.audio.resume();
+  }
+
+  placeRunway() {
+    const p = this.player;
+    p.pos.set(SPAWN.x, AIR_H + GEAR, SPAWN.z);
+    p.quat.identity();
+    p.vel.set(0, 0, 0);
+    p.speed = 0;
+    p.throttle = 0;
+    p.airborne = false;
+    p.clearOfGround = false;
+    this.syncJet();
+  }
+
+  placeAir() {
+    const p = this.player;
+    p.pos.set(AIR_SPAWN.x, AIR_SPAWN.y, AIR_SPAWN.z);
+    p.quat.identity();
+    p.speed = 136;
+    p.throttle = 0.78;
+    p.airborne = true;
+    p.clearOfGround = true;
+    bodyAxes(p.quat, A, B, C);
+    p.vel.copy(A).multiplyScalar(p.speed);
+    this.syncJet();
+  }
+
+  killPlayer(reason) {
+    const p = this.player;
+    if (!p.alive) return;
+    p.alive = false;
+    p.health = 0;
+    this.firing = false;
+    this.deathT = 3.2;
+    this.deathReason = REASON[reason] || "LOST";
+    this.burst(p.pos, 1.8);
+    this.audio.explosion();
+    this.lock = null;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  respawn() {
+    refill(this.player, 2.4);
+    this.placeRunway();
+    this.deathReason = "";
+    this.hurt = 0;
+  }
+
+  commitBest() {
+    if (this.score > this.best) {
+      this.best = this.score;
+      storageSet(BEST_KEY, String(this.best));
+    }
+  }
+
+  say(text) {
+    this.toast = text;
+    this.toastAge = 0;
+  }
+
+  updatePlay(dt) {
+    const p = this.player;
+    this.toastAge += dt;
+    this.hurt = Math.max(0, this.hurt - dt * 1.6);
+    this.hitMark = Math.max(0, this.hitMark - dt);
+    if (this.muzzleT > 0) {
+      this.muzzleT -= dt;
+      this.muzzle.visible = this.muzzleT > 0 && p.alive;
+    }
+
+    if (this.holdPose && p.alive) {
+      this.updateProjectiles(dt);
+      this.updateBursts(dt);
+      this.syncJet();
+      this.updateCamera(dt);
+      this.followWorld();
+      this.audio.engine(p.throttle, false, true);
+      this.pushHud();
+      return;
+    }
+
+    if (!p.alive) {
+      rotateBody(p.quat, 0.2 * dt, 0.75 * dt, 0.08 * dt);
+      p.vel.y -= 14 * dt;
+      p.pos.addScaledVector(p.vel, dt);
+      const floor = surfaceY(p.pos.x, p.pos.z) + 1.2;
+      if (p.pos.y < floor) {
+        p.pos.y = floor;
+        p.vel.multiplyScalar(0.45);
+      }
+      this.deathT -= dt;
+      if (this.deathT <= 0) this.respawn();
+      this.syncJet();
+      this.updateBursts(dt);
+      this.updateProjectiles(dt);
+      this.stepPylons(dt, true);
+      this.stepEnemies(dt, true);
+      this.audio.engine(0, false, false);
+      this.updateCamera(dt);
+      this.followWorld();
+      this.pushHud();
+      return;
+    }
+
+    const input = this.gather(dt);
+    this.boosting = input.boosting;
+    if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
+    else p.boostTank = Math.min(1, p.boostTank + dt * 0.16);
+    if (p.missiles < 4) {
+      p.missileTimer += dt;
+      if (p.missileTimer >= 16) {
+        p.missiles += 1;
+        p.missileTimer = 0;
+      }
+    } else p.missileTimer = 0;
+    if (p.invuln > 0) p.invuln -= dt;
+
+    const crash = stepFlight(p, input, dt);
+    if (crash) this.killPlayer(crash);
+    else if (p.alive && p.speed > 30 && this.hitStructure()) this.killPlayer("STRUCTURE");
+
+    if (p.alive) {
+      this.fireGun(dt);
+      this.updateLock(dt);
+      this.stepEnemies(dt, !this.freezeAi);
+      this.stepPylons(dt, !this.freezeAi);
+      this.resolveRams();
+    }
+    this.updateProjectiles(dt);
+    this.updateBursts(dt);
+    this.syncJet();
+    this.updateCamera(dt);
+    this.followWorld();
+    this.audio.engine(p.throttle, this.boosting, p.alive && this.mode === "play");
+    this.pushHud();
+  }
+
+  gather(dt) {
+    const k = this.keys;
+    let pitchRate = 0;
+    let rollRate = 0;
+    let yawRate = 0;
+    if (k.has("ArrowUp")) pitchRate += 1.05;
+    if (k.has("ArrowDown")) pitchRate -= 1.05;
+    if (k.has("ArrowLeft")) rollRate -= 1.75;
+    if (k.has("ArrowRight")) rollRate += 1.75;
+    if (k.has("KeyA")) yawRate -= 0.95;
+    if (k.has("KeyD")) yawRate += 0.95;
+    const follow = 1 - Math.exp(-14 * dt);
+    const pitchStep = this.mqy * follow;
+    const rollStep = this.mqx * follow;
+    this.mqy -= pitchStep;
+    this.mqx -= rollStep;
+    const p = this.player;
+    if (k.has("KeyW")) p.throttle = Math.min(1, p.throttle + dt * 0.45);
+    if (k.has("KeyS")) p.throttle = Math.max(0, p.throttle - dt * 0.55);
+    p.throttle = clamp(p.throttle + this.nudge, 0, 1);
+    this.nudge = 0;
+    const boosting = (k.has("ShiftLeft") || k.has("ShiftRight")) && p.boostTank > 0.03 && p.airborne;
+    return {
+      pitchRate,
+      rollRate,
+      yawRate,
+      pitchStep,
+      rollStep,
+      boosting,
+      brake: k.has("KeyC"),
+      pull: pitchRate > 0.2 || pitchStep > 0.01,
+    };
+  }
+
+  fireGun(dt) {
+    const p = this.player;
+    p.fireCd = Math.max(0, p.fireCd - dt);
+    if (p.reload > 0) {
+      p.reload -= dt;
+      if (p.reload <= 0) {
+        const take = Math.min(MAG - p.mag, p.reserve);
+        p.mag += take;
+        p.reserve -= take;
+        p.reload = 0;
+      }
+    }
+    if (!this.firing || p.fireCd > 0) return;
+    if (p.mag <= 0) {
+      this.requestReload();
+      return;
+    }
+    p.mag -= 1;
+    p.fireCd = 0.1;
+    this.muzzleT = 0.05;
+    this.muzzle.visible = true;
+    bodyAxes(p.quat, A, B, C);
+    D.set(0, 0.18, -4.15).applyQuaternion(p.quat).add(p.pos);
+    A.x += (Math.random() - 0.5) * 0.012;
+    A.y += (Math.random() - 0.5) * 0.01;
+    A.z += (Math.random() - 0.5) * 0.012;
+    this.launch("gun", "player", D, A, 880, { inherit: p.vel, dmg: 6, life: 1.05, radius: 4.2 });
+    this.audio.cannon();
+    if (p.mag <= 0) this.requestReload();
+  }
+
+  requestReload() {
+    const p = this.player;
+    if (p.reload > 0 || p.mag >= MAG || p.reserve <= 0) return;
+    p.reload = 1.15;
+  }
+
+  tryMissile() {
+    if (this.mode !== "play" || !this.player.alive) return;
+    const locked = this.lock && this.lock.alive && this.lockT >= LOCK_TIME;
+    if (!locked) {
+      this.say("NO LOCK");
+      this.audio.ui();
+      return;
+    }
+    if (this.player.missiles <= 0) {
+      this.say("MSL DRY");
+      this.audio.ui();
+      return;
+    }
+    this.player.missiles -= 1;
+    bodyAxes(this.player.quat, A, B, C);
+    D.set(0, 0.12, -4.4).applyQuaternion(this.player.quat).add(this.player.pos);
+    this.launch("missile", "player", D, A, 170, {
+      inherit: this.player.vel,
+      dmg: 42,
+      life: 5.6,
+      radius: this.lock.kind === "pylon" ? 10 : 7,
+      target: this.lock,
+    });
+    this.audio.missile();
+  }
+
+  updateLock(dt) {
+    const p = this.player;
+    bodyAxes(p.quat, A, B, C);
+    let best = null;
+    let bestAng = 0.2;
+    const consider = (ent, maxAng, range) => {
+      if (!ent.alive) return;
+      D.copy(ent.pos).sub(p.pos);
+      const dist = D.length();
+      if (dist < 18 || dist > range) return;
+      D.multiplyScalar(1 / dist);
+      const ang = Math.acos(clamp(A.dot(D), -1, 1));
+      if (ang < maxAng && ang < bestAng) {
+        bestAng = ang;
+        best = ent;
+      }
+    };
+    for (const ent of this.enemies) consider(ent, 0.16, 1750);
+    if (!best) for (const ent of this.pylons) consider(ent, 0.22, 1500);
+    if (best !== this.lock) {
+      this.lock = best;
+      this.lockT = 0;
+      this.hadLock = false;
+    } else if (best) this.lockT += dt;
+    const locked = !!(this.lock && this.lockT >= LOCK_TIME);
+    if (locked && !this.hadLock) this.audio.locked();
+    this.hadLock = locked;
+    if (this.lock && !locked) {
+      this.lockBeep -= dt;
+      if (this.lockBeep <= 0) {
+        this.audio.lock();
+        this.lockBeep = 0.18;
+      }
+    }
+  }
+
+  stepEnemies(dt, think) {
+    for (const e of this.enemies) {
+      if (!e.alive) {
+        e.respawn -= dt;
+        if (e.respawn <= 0) this.reviveEnemy(e);
+        continue;
+      }
+      e.cool -= dt;
+      e.ram = Math.max(0, e.ram - dt);
+      if (think) {
+        const shot = steerEnemy(e, this.player, dt);
+        if (shot && this.player.alive && this.player.invuln <= 0) {
+          this.launch("egun", "enemy", shot.origin, shot.dir, 760, {
+            inherit: e.vel,
+            dmg: 5,
+            life: 1.15,
+            radius: 2.8,
+          });
+        }
+      } else {
+        e.pos.addScaledVector(e.vel, dt);
+      }
+      e.mesh.position.copy(e.pos);
+      e.mesh.quaternion.copy(e.quat);
+    }
+  }
+
+  stepPylons(dt, think) {
+    for (const t of this.pylons) {
+      if (!t.alive) {
+        t.respawn -= dt;
+        if (t.respawn <= 0) {
+          t.alive = true;
+          t.hp = t.maxHp;
+          t.mesh.visible = true;
+          t.respawn = 0;
+        }
+        continue;
+      }
+      t.cool -= dt;
+      const p = this.player;
+      D.set(p.pos.x - t.pos.x, 0, p.pos.z - t.pos.z);
+      if (D.lengthSq() > 1) t.dish.rotation.y = Math.atan2(D.x, D.z);
+      if (!think || !p.alive || p.invuln > 0) continue;
+      const dist = Math.hypot(p.pos.x - t.pos.x, p.pos.y - t.pos.y, p.pos.z - t.pos.z);
+      if (t.cool <= 0 && dist < 880 && p.pos.y > t.pos.y + 12) {
+        t.cool = 2.7;
+        A.set(p.pos.x - t.pos.x, p.pos.y - t.pos.y + dist * 0.06, p.pos.z - t.pos.z);
+        D.set(t.pos.x, t.pos.y + 3.2, t.pos.z);
+        this.launch("flak", "enemy", D, A, 155, { dmg: 12, life: 4.2, radius: 3.5 });
+      }
+    }
+  }
+
+  resolveRams() {
+    const p = this.player;
+    if (!p.alive || p.invuln > 0) return;
+    for (const e of this.enemies) {
+      if (!e.alive || e.ram > 0) continue;
+      if (e.pos.distanceTo(p.pos) < 7) {
+        e.ram = 1.2;
+        this.damage(p, 34, "RAM");
+        this.damage(e, 80, "RAM");
+        this.burst(p.pos, 1);
+      }
+    }
+  }
+
+  updateProjectiles(dt) {
+    for (const pr of this.shots) {
+      if (!pr.on) continue;
+      if (pr.kind === "missile" && pr.target && pr.target.alive) {
+        E.copy(pr.target.pos).sub(pr.pos);
+        const dist = E.length() || 1;
+        E.multiplyScalar(1 / dist);
+        const sp = Math.max(pr.vel.length(), 1);
+        D.copy(pr.vel).multiplyScalar(1 / sp);
+        D.lerp(E, Math.min(1, 2.7 * dt)).normalize();
+        pr.speed = Math.min(320, sp + 150 * dt);
+        pr.vel.copy(D).multiplyScalar(pr.speed);
+      }
+      if (pr.kind === "flak") pr.vel.y -= 7 * dt;
+      pr.pos.addScaledVector(pr.vel, dt);
+      pr.life -= dt;
+      if (pr.life <= 0 || pr.pos.y < surfaceY(pr.pos.x, pr.pos.z)) {
+        if (pr.pos.y < surfaceY(pr.pos.x, pr.pos.z)) this.burst(pr.pos, 0.28);
+        pr.on = false;
+        pr.mesh.visible = false;
+        continue;
+      }
+      let hit = false;
+      if (pr.team === "player") {
+        for (const ent of this.enemies) {
+          if (ent.alive && pr.pos.distanceTo(ent.pos) < pr.radius) {
+            this.damage(ent, pr.dmg, "GUN");
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) {
+          const radius = pr.kind === "missile" ? Math.max(pr.radius, 9) : 8;
+          for (const ent of this.pylons) {
+            if (ent.alive && pr.pos.distanceTo(ent.pos) < radius) {
+              this.damage(ent, pr.dmg, "GUN");
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (hit) this.hitMark = 0.09;
+      } else if (this.player.alive && this.player.invuln <= 0 && pr.pos.distanceTo(this.player.pos) < pr.radius) {
+        this.damage(this.player, pr.dmg, pr.kind === "flak" ? "FLAK" : "GUN");
+        hit = true;
+      }
+      if (hit) {
+        this.burst(pr.pos, pr.kind === "missile" ? 1.15 : 0.32);
+        if (pr.kind === "missile" || pr.kind === "flak") this.audio.explosion();
+        pr.on = false;
+        pr.mesh.visible = false;
+        continue;
+      }
+      pr.mesh.position.copy(pr.pos);
+      if (pr.vel.lengthSq() > 4) {
+        E.copy(pr.pos).add(pr.vel);
+        pr.mesh.lookAt(E);
+      }
+    }
+  }
+
+  damage(ent, amount, cause) {
+    if (!ent || !ent.alive) return;
+    if (ent === this.player) {
+      if (this.player.invuln > 0) return;
+      this.player.health -= amount;
+      this.hurt = 1;
+      this.audio.hit();
+      if (this.player.health <= 0) this.killPlayer(cause);
+      return;
+    }
+    ent.hp -= amount;
+    if (ent.hp > 0) return;
+    ent.alive = false;
+    ent.mesh.visible = false;
+    ent.respawn = ent.kind === "jet" ? 7.5 : 24;
+    this.burst(ent.pos, ent.kind === "jet" ? 1.7 : 1.25);
+    this.audio.explosion();
+    const pts = ent.kind === "jet" ? 100 : 50;
+    this.score += pts;
+    this.commitBest();
+    this.say("+" + pts + "  " + ent.name);
+    if (this.lock === ent) {
+      this.lock = null;
+      this.lockT = 0;
+      this.hadLock = false;
+    }
+  }
+
+  hitStructure() {
+    const p = this.player;
+    const dx = p.pos.x - TOWER.x;
+    const dz = p.pos.z - TOWER.z;
+    const base = terrainHeight(TOWER.x, TOWER.z);
+    if (dx * dx + dz * dz < TOWER.r * TOWER.r && p.pos.y < base + TOWER.h + 1 && p.pos.y > base - 1) return true;
+    const b = this.bridge;
+    if (
+      Math.abs(p.pos.x - b.x) < b.halfWide + 1.5 &&
+      Math.abs(p.pos.z - b.z) < b.halfAcross &&
+      Math.abs(p.pos.y - b.deck) < 2.2
+    ) return true;
+    return false;
+  }
+
+  updateTitle(dt) {
+    this.placeRunway();
+    const bob = Math.sin(this.time * 0.15);
+    this.camera.up.set(0, 1, 0);
+    this.camera.position.set(-16 + bob * 0.35, AIR_H + 6, SPAWN.z - 18);
+    this.camera.lookAt(6, AIR_H + 1.3, SPAWN.z + 2);
+    this.setFov(38);
+    this.followWorld();
+    this.audio.engine(0, false, false);
+    this.dragCool = Math.max(0, this.dragCool - dt);
+  }
+
+  updateCreator(dt) {
+    if (!this.dragging && this.dragCool <= 0) this.pilotYaw += dt * 0.35;
+    this.dragCool = Math.max(0, this.dragCool - dt);
+    this.figure.rotation.y = this.pilotYaw;
+    this.figure.rotation.x = this.pilotPitch;
+    this.camera.up.set(0, 1, 0);
+    this.camera.position.set(0.25, 1.32, 3.5);
+    this.camera.lookAt(0, 1.08, 0);
+    this.setFov(36);
+    this.audio.engine(0, false, false);
+  }
+
+  updateCamera() {
+    const p = this.player;
+    if (!p.alive) {
+      A.set(0, 0.4, 1).applyQuaternion(p.quat);
+      this.camera.position.copy(p.pos).addScaledVector(A, 16);
+      this.camera.position.y += 4.2;
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(p.pos);
+      this.setFov(50);
+      return;
+    }
+    A.copy(EYE).applyQuaternion(p.quat);
+    this.camera.position.copy(p.pos).add(A);
+    this.camera.quaternion.copy(p.quat);
+    this.camera.up.set(0, 1, 0).applyQuaternion(p.quat);
+    this.setFov(76 + (this.boosting ? 6 : 0));
+  }
+
+  followWorld() {
+    if (this.mode === "creator") return;
+    updateWorld(this.world, this.time, this.camera.position.x, this.camera.position.z);
+    this.world.sky.position.copy(this.camera.position);
+  }
+
+  syncJet() {
+    this.jetRoot.position.copy(this.player.pos);
+    this.jetRoot.quaternion.copy(this.player.quat);
+  }
+
+  pushHud() {
+    const p = this.player;
+    const dead = this.mode === "play" && !p.alive;
+    if (this.mode !== "play") {
+      this.ui.hud({ show: false, dead: false });
+      return;
+    }
+    bodyAxes(p.quat, A, B, C);
+    let deg = Math.atan2(A.x, -A.z) * 180 / Math.PI;
+    deg = (deg % 360 + 360) % 360;
+    const cards = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const card = cards[Math.round(deg / 45) % 8];
+    const agl = Math.max(0, p.pos.y - surfaceY(p.pos.x, p.pos.z));
+    const pitch = Math.asin(clamp(A.y, -1, 1));
+    let hint = "";
+    if (p.alive) {
+      if (document.pointerLockElement !== this.canvas) hint = "CLICK FOR MOUSE";
+      if (!p.airborne && p.speed < 30) hint = "W   THROTTLE";
+      else if (!p.airborne && p.speed > 72) hint = "PULL UP";
+      if (p.airborne && p.speed < 64) hint = "STALL";
+      if (p.airborne && agl < 34 && p.vel.y < -6) hint = "TERRAIN";
+      if (p.airborne && pitch > 0.45 && agl > 70) hint = "NOSE DOWN";
+      if (p.atEdge) hint = "MAP EDGE";
+    }
+    const tracking = !!(p.alive && this.lock && this.lock.alive);
+    const locked = tracking && this.lockT >= LOCK_TIME;
+    let track = { show: false };
+    let lead = { show: false };
+    let edge = { show: false };
+    if (tracking) {
+      const view = this.project(this.lock.pos);
+      const dist = Math.round(this.lock.pos.distanceTo(p.pos));
+      if (view.on) track = { show: true, x: view.x, y: view.y, label: this.lock.name + "  " + dist };
+      else edge = { show: true, x: view.x, y: view.y };
+      E.copy(this.lock.vel).multiplyScalar(dist / 900);
+      D.copy(this.lock.pos).add(E);
+      const pip = this.project(D);
+      if (pip.on) lead = { show: true, x: pip.x, y: pip.y };
+    }
+    const blips = [];
+    for (const e of this.enemies) if (e.alive) blips.push({ x: e.pos.x - p.pos.x, z: e.pos.z - p.pos.z, k: "bandit" });
+    for (const t of this.pylons) if (t.alive) blips.push({ x: t.pos.x - p.pos.x, z: t.pos.z - p.pos.z, k: "ground" });
+    blips.push({ x: SPAWN.x - p.pos.x, z: SPAWN.z - p.pos.z, k: "home" });
+    const toastOn = this.toast && this.toastAge < 1.6;
+    this.ui.hud({
+      show: p.alive,
+      dead,
+      callsign: this.pilot.callsign,
+      reason: this.deathReason,
+      countdown: Math.max(0, Math.ceil(this.deathT)),
+      score: this.score,
+      best: this.best,
+      speed: Math.round(p.speed),
+      alt: Math.round(p.pos.y),
+      agl: Math.round(agl),
+      vsi: Math.round(p.vel.y),
+      throttle: p.throttle,
+      boost: p.boostTank,
+      heading: Math.atan2(A.x, -A.z),
+      headingDeg: deg,
+      headingText: String(Math.round(deg)).padStart(3, "0"),
+      card,
+      health: clamp(p.health, 0, 100),
+      mag: p.mag,
+      reserve: p.reserve,
+      reload: p.reload,
+      missiles: p.missiles,
+      hitMark: this.hitMark,
+      tracking,
+      locked,
+      lockPct: clamp(this.lockT / LOCK_TIME, 0, 1),
+      track,
+      lead,
+      edge,
+      hint,
+      toast: toastOn ? this.toast : "",
+      toastAlpha: toastOn ? 1 - this.toastAge / 1.6 : 0,
+      hurt: Math.max(this.hurt, p.health < 30 && p.alive ? 0.45 : 0),
+      blips,
+    });
+  }
+
+  project(pos) {
+    D.copy(pos).project(this.camera);
+    const behind = D.z > 1;
+    let x = D.x;
+    let y = D.y;
+    if (behind) {
+      x = -x;
+      y = -y;
+    }
+    const on = !behind && Math.abs(x) <= 1 && Math.abs(y) <= 1;
+    if (!on) {
+      const m = Math.max(Math.abs(x), Math.abs(y), 0.001);
+      x = (x / m) * 0.88;
+      y = (y / m) * 0.88;
+    }
+    return {
+      on,
+      x: (x * 0.5 + 0.5) * this.w,
+      y: (-y * 0.5 + 0.5) * this.h,
+    };
+  }
+
+  spawnActors() {
+    const geos = buildLancetGeos();
+    this.lancetGeos = geos;
+    const slots = [
+      [0, 200, -760],
+      [260, 240, -980],
+      [-220, 180, -1180],
+      [480, 260, -860],
+      [-40, 300, -1420],
+    ];
+    slots.forEach((slot, i) => {
+      const mesh = new THREE.Group();
+      mesh.add(new THREE.Mesh(geos.lit, this.mats.lit));
+      mesh.add(new THREE.Mesh(geos.unlit, this.mats.unlit));
+      mesh.position.set(slot[0], slot[1], slot[2]);
+      LOOK.position.copy(mesh.position);
+      LOOK.up.set(0, 1, 0);
+      LOOK.lookAt(AIR_SPAWN.x, AIR_SPAWN.y, AIR_SPAWN.z);
+      mesh.quaternion.copy(LOOK.quaternion);
+      this.scene.add(mesh);
+      const ent = {
+        kind: "jet",
+        name: "LANCET",
+        id: i,
+        pos: mesh.position,
+        vel: new THREE.Vector3(0, 0, -120),
+        quat: mesh.quaternion,
+        alive: true,
+        hp: 64,
+        maxHp: 64,
+        radius: 4.2,
+        mesh,
+        cool: 0.6 + i * 0.2,
+        respawn: 0,
+        ram: 0,
+        speed: 120,
+        side: (i % 2 === 0 ? 1 : -1) * (150 + i * 20),
+        yOff: [-20, 30, 0, 40, -30][i],
+        orbit: i * 1.2,
+      };
+      bodyAxes(ent.quat, A, B, C);
+      ent.vel.copy(A).multiplyScalar(ent.speed);
+      this.enemies.push(ent);
+    });
+    PYLONS.forEach((site, i) => {
+      const y = terrainHeight(site.x, site.z);
+      const built = buildPylon(this.mats);
+      built.group.position.set(site.x, y, site.z);
+      this.world.root.add(built.group);
+      this.pylons.push({
+        kind: "pylon",
+        name: "PYLON",
+        id: i,
+        pos: built.group.position,
+        vel: new THREE.Vector3(),
+        alive: true,
+        hp: 36,
+        maxHp: 36,
+        radius: 8,
+        mesh: built.group,
+        dish: built.dish,
+        cool: 0.8 + i * 0.35,
+        respawn: 0,
+      });
+    });
+  }
+
+  resetActors() {
+    this.enemies.forEach((e, i) => this.reviveEnemy(e, i));
+    for (const t of this.pylons) {
+      t.alive = true;
+      t.hp = t.maxHp;
+      t.respawn = 0;
+      t.cool = 1;
+      t.mesh.visible = true;
+    }
+  }
+
+  reviveEnemy(e, index = e.id) {
+    const ang = index * 1.35 + 0.4;
+    e.pos.set(COMBAT.x + Math.cos(ang) * 640, COMBAT.y + (index % 3) * 24, COMBAT.z + Math.sin(ang) * 640);
+    if (e.pos.distanceTo(this.player.pos) < 220) e.pos.x += 400;
+    LOOK.position.copy(e.pos);
+    LOOK.up.set(0, 1, 0);
+    LOOK.lookAt(this.player.pos.x, this.player.pos.y, this.player.pos.z);
+    e.quat.copy(LOOK.quaternion);
+    e.speed = 125;
+    bodyAxes(e.quat, A, B, C);
+    e.vel.copy(A).multiplyScalar(e.speed);
+    e.hp = e.maxHp;
+    e.alive = true;
+    e.cool = 0.8;
+    e.respawn = 0;
+    e.mesh.visible = this.mode === "play";
+  }
+
+  makePools() {
+    const missile = new Painter();
+    missile.add(BOX, compose(0, 0, 0, 0.14, 0.14, 1.15), PALETTE.signal);
+    missile.add(BOX, compose(0, 0, 0.42, 0.46, 0.04, 0.18), PALETTE.brass);
+    missile.add(BOX, compose(0, 0, 0.42, 0.04, 0.46, 0.18), PALETTE.brass);
+    this.pools = {
+      gun: this.pool(paintedGeo(0.07, 0.07, 0.85, PALETTE.signal), 36, "gun"),
+      egun: this.pool(paintedGeo(0.07, 0.07, 0.75, PALETTE.brass), 28, "egun"),
+      missile: this.pool(missile.geometry(), 6, "missile"),
+      flak: this.pool(paintedGeo(0.5, 0.5, 0.5, PALETTE.rock), 10, "flak"),
+    };
+    this.shots = [...this.pools.gun, ...this.pools.egun, ...this.pools.missile, ...this.pools.flak];
+  }
+
+  pool(geo, count, kind) {
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(geo, this.mats.unlit);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      list.push({
+        mesh,
+        on: false,
+        kind,
+        team: "player",
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        life: 0,
+        dmg: 0,
+        radius: 2,
+        speed: 0,
+        target: null,
+      });
+    }
+    return list;
+  }
+
+  launch(name, team, pos, dir, speed, extra) {
+    const pr = this.pools[name].find((item) => !item.on);
+    if (!pr) return;
+    pr.on = true;
+    pr.team = team;
+    pr.pos.copy(pos);
+    pr.vel.copy(dir);
+    if (pr.vel.lengthSq() < 1e-8) pr.vel.set(0, 0, -1);
+    pr.vel.normalize().multiplyScalar(speed);
+    if (extra.inherit) pr.vel.add(extra.inherit);
+    pr.life = extra.life;
+    pr.dmg = extra.dmg;
+    pr.radius = extra.radius;
+    pr.speed = speed;
+    pr.target = extra.target || null;
+    pr.mesh.visible = this.mode === "play";
+    pr.mesh.position.copy(pos);
+  }
+
+  makeBursts() {
+    const p = new Painter();
+    const cols = [PALETTE.signal, PALETTE.brass, PALETTE.ink, PALETTE.signal, PALETTE.sand];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      p.add(BOX, compose(Math.cos(a) * 0.55, (i - 2) * 0.16, Math.sin(a) * 0.55, 0.34, 0.34, 0.34, a, i * 0.2, 0.4), cols[i]);
+    }
+    const geo = p.geometry();
+    this.bursts = [];
+    for (let i = 0; i < 8; i++) {
+      const mesh = new THREE.Mesh(geo, this.mats.unlit);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.bursts.push({ mesh, on: false, age: 0, life: 0.4, base: 1 });
+    }
+  }
+
+  burst(pos, scale) {
+    let slot = this.bursts.find((item) => !item.on);
+    if (!slot) slot = this.bursts.reduce((a, c) => (c.age > a.age ? c : a));
+    slot.on = true;
+    slot.age = 0;
+    slot.life = 0.42;
+    slot.base = scale;
+    slot.mesh.visible = true;
+    slot.mesh.position.copy(pos);
+    slot.mesh.scale.setScalar(scale);
+    slot.mesh.rotation.y = Math.random() * Math.PI;
+  }
+
+  updateBursts(dt) {
+    for (const b of this.bursts) {
+      if (!b.on) continue;
+      b.age += dt;
+      const u = b.age / b.life;
+      b.mesh.scale.setScalar(b.base * (1 + u * 2.4));
+      if (b.age >= b.life) {
+        b.on = false;
+        b.mesh.visible = false;
+      }
+    }
+  }
+
+  hideTransient() {
+    for (const pr of this.shots || []) {
+      pr.on = false;
+      pr.mesh.visible = false;
+    }
+    for (const b of this.bursts || []) {
+      b.on = false;
+      b.mesh.visible = false;
+    }
+  }
+
+  applyLivery(pilot) {
+    this.clearGroup(this.exterior);
+    this.clearGroup(this.fpvRoot, this.muzzle);
+    this.exterior.add(kiteMeshes(pilot, "exterior", this.mats));
+    this.fpvRoot.add(kiteMeshes(pilot, "cockpit", this.mats));
+    if (this.muzzle.parent !== this.fpvRoot) this.fpvRoot.add(this.muzzle);
+    if (this.rig) {
+      this.camera.remove(this.rig);
+      disposeObj(this.rig);
+    }
+    this.rig = buildRig(pilot, this.mats);
+    this.camera.add(this.rig);
+  }
+
+  refreshPilot() {
+    if (this.figureMesh) {
+      this.figure.remove(this.figureMesh);
+      disposeObj(this.figureMesh);
+    }
+    this.figureMesh = buildPilot(this.pilot, this.mats);
+    this.figure.add(this.figureMesh);
+  }
+
+  clearGroup(group, keep = null) {
+    for (const child of [...group.children]) {
+      if (child === keep) continue;
+      group.remove(child);
+      disposeObj(child);
+    }
+  }
+
+  applyVisibility() {
+    const play = this.mode === "play";
+    const creator = this.mode === "creator";
+    const dead = play && !this.player.alive;
+    const blink = this.player.invuln > 0 && ((this.time * 14) | 0) % 2 === 0;
+    this.world.root.visible = !creator;
+    this.world.sky.visible = !creator;
+    this.pilotRoot.visible = creator;
+    this.jetRoot.visible = !creator;
+    this.exterior.visible = !play || dead;
+    this.fpvRoot.visible = play && this.player.alive && !blink;
+    if (this.rig) this.rig.visible = play && this.player.alive;
+    for (const e of this.enemies) e.mesh.visible = play && e.alive;
+    for (const t of this.pylons) t.mesh.visible = !creator && t.alive;
+  }
+
+  frameCombat() {
+    this.freezeAi = true;
+    const p = this.player;
+    p.pos.set(12, 210, -700);
+    p.quat.identity();
+    p.speed = 120;
+    p.throttle = 0.72;
+    p.airborne = true;
+    p.clearOfGround = true;
+    p.alive = true;
+    p.health = 82;
+    bodyAxes(p.quat, A, B, C);
+    p.vel.copy(A).multiplyScalar(p.speed);
+    const e = this.enemies[0];
+    e.alive = true;
+    e.hp = 400;
+    e.pos.set(6, 214, -758);
+    e.quat.identity();
+    e.speed = 108;
+    e.vel.set(0, 0, -108);
+    e.mesh.visible = true;
+    e.mesh.position.copy(e.pos);
+    e.mesh.quaternion.copy(e.quat);
+    this.lock = e;
+    this.lockT = 1;
+    this.hadLock = true;
+    this.holdPose = true;
+    this.score = Math.max(this.score, 150);
+    this.commitBest();
+    this.syncJet();
+  }
+}
+
+function steerEnemy(e, player, dt) {
+  const dx = player.pos.x - e.pos.x;
+  const dy = player.pos.y - e.pos.y;
+  const dz = player.pos.z - e.pos.z;
+  const dist = Math.hypot(dx, dy, dz) || 1;
+  const engage = player.alive && dist < 2300;
+  let tx;
+  let ty;
+  let tz;
+  if (engage && dist < 150) {
+    tx = e.pos.x - (dx / dist) * 480;
+    tz = e.pos.z - (dz / dist) * 480;
+    ty = e.pos.y + 50;
+  } else if (engage) {
+    const side = e.side;
+    const flat = Math.hypot(dx, dz) || 1;
+    tx = player.pos.x + (-dz / flat) * side;
+    tz = player.pos.z + (dx / flat) * side;
+    ty = clamp(player.pos.y + e.yOff, 90, 520);
+  } else {
+    e.orbit += dt * 0.22 * Math.sign(e.side || 1);
+    tx = COMBAT.x + Math.cos(e.orbit) * 420;
+    tz = COMBAT.z + Math.sin(e.orbit) * 420;
+    ty = COMBAT.y;
+  }
+  const floor = Math.max(surfaceY(e.pos.x, e.pos.z) + 40, 70);
+  ty = Math.max(ty, floor + 20);
+  LOOK.position.copy(e.pos);
+  LOOK.up.set(0, 1, 0);
+  LOOK.lookAt(tx, ty, tz);
+  e.quat.slerp(LOOK.quaternion, 1 - Math.exp(-1.7 * dt));
+  bodyAxes(e.quat, A, B, C);
+  const want = engage ? (dist < 220 ? 112 : 148) : 124;
+  e.speed += (want - e.speed) * Math.min(1, dt * 0.8);
+  e.vel.copy(A).multiplyScalar(e.speed);
+  e.pos.addScaledVector(e.vel, dt);
+  if (e.pos.y < floor) {
+    e.pos.y = floor;
+    if (e.vel.y < 0) e.vel.y = 0;
+  }
+  if (!(engage && e.cool <= 0 && dist < 820 && dist > 50)) return null;
+  D.copy(player.pos).addScaledVector(player.vel, dist / 1400).sub(e.pos);
+  D.normalize();
+  if (A.dot(D) < 0.992) return null;
+  e.cool = 0.48;
+  D.x += (Math.random() - 0.5) * 0.035;
+  D.y += (Math.random() - 0.5) * 0.03;
+  D.z += (Math.random() - 0.5) * 0.035;
+  const origin = E.copy(e.pos).addScaledVector(A, 8);
+  return { origin, dir: D.clone() };
+}
+
+function painted(sx, sy, sz, color, material) {
+  return new THREE.Mesh(paintedGeo(sx, sy, sz, color), material);
+}
+
+function paintedGeo(sx, sy, sz, color) {
+  const p = new Painter();
+  p.add(BOX, compose(0, 0, 0, sx, sy, sz), color);
+  return p.geometry();
+}
+
+function disposeObj(obj) {
+  obj.traverse((node) => {
+    if (node.geometry && !node.userData.keep) node.geometry.dispose();
+  });
+}

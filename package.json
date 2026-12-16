@@ -1,0 +1,7 @@
+{
+  "name": "fpv-jet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FPV Jet, a static browser air-combat game. No install and no build step."
+}
