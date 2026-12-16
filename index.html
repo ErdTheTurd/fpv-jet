@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" class="boot">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>FPV JET</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/game.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="ui">
+    <section id="title">
+      <div class="plate">
+        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+          <polygon points="32,4 46,32 32,60 18,32" fill="#b8432c"></polygon>
+          <polygon points="32,16 40,32 32,48 24,32" fill="#e4dccb"></polygon>
+        </svg>
+        <h1><span>FPV</span><span>JET</span></h1>
+        <p class="kicker">COAST RANGE</p>
+        <div class="stack">
+          <button class="act" type="button" data-act="fly">FLY</button>
+          <button class="act" type="button" data-act="air">AIR START</button>
+          <button class="act" type="button" data-act="pilot">PILOT</button>
+        </div>
+        <p class="meta" id="title-seat"></p>
+        <p class="meta" id="title-best"></p>
+        <p class="aside">BANK TO TURN. WINGS LEVEL FLIES STRAIGHT.</p>
+        <ul class="controls">
+          <li><b>MOUSE</b><span>PITCH / ROLL</span></li>
+          <li><b>W S</b><span>THROTTLE</span></li>
+          <li><b>SPACE</b><span>CANNON</span></li>
+          <li><b>F</b><span>MISSILE</span></li>
+          <li><b>ESC</b><span>HOLD</span></li>
+        </ul>
+        <p id="boot-error" class="hidden"></p>
+      </div>
+    </section>
+
+    <section id="creator" class="hidden">
+      <div class="plate">
+        <p class="kicker">PILOT</p>
+        <h2>BUILD A SEAT</h2>
+        <p class="note">Patch color paints the wing stripe. Visor color paints the nose. The callsign rides the board.</p>
+        <label class="field">CALLSIGN
+          <input id="callsign" type="text" maxlength="12" spellcheck="false" autocomplete="off" aria-label="Callsign">
+        </label>
+        <fieldset>
+          <legend>FACE</legend>
+          <div class="opts" id="opt-face"></div>
+        </fieldset>
+        <fieldset>
+          <legend>SKIN</legend>
+          <div class="swatches" id="opt-skin"></div>
+        </fieldset>
+        <fieldset>
+          <legend>HAIR</legend>
+          <div class="opts" id="opt-hair"></div>
+        </fieldset>
+        <fieldset>
+          <legend>HAIR COLOR</legend>
+          <div class="swatches" id="opt-hair-color"></div>
+        </fieldset>
+        <fieldset>
+          <legend>HELMET</legend>
+          <div class="opts" id="opt-helmet"></div>
+        </fieldset>
+        <fieldset>
+          <legend>VISOR</legend>
+          <div class="swatches" id="opt-visor"></div>
+        </fieldset>
+        <fieldset>
+          <legend>SUIT</legend>
+          <div class="swatches" id="opt-suit"></div>
+        </fieldset>
+        <fieldset>
+          <legend>PATCH</legend>
+          <div class="opts" id="opt-patch"></div>
+        </fieldset>
+        <fieldset>
+          <legend>PATCH COLOR</legend>
+          <div class="swatches" id="opt-patch-color"></div>
+        </fieldset>
+        <button class="act" type="button" data-act="fly">LAUNCH</button>
+        <button class="act" type="button" data-act="stock">STOCK</button>
+        <button class="act" type="button" data-act="title">BACK</button>
+      </div>
+      <p class="float-hint">DRAG TO TURN</p>
+    </section>
+
+    <section id="pause" class="hidden">
+      <div class="scrim"></div>
+      <div class="plate">
+        <p class="kicker">HOLD</p>
+        <h2 id="pause-call">MARLIN</h2>
+        <div class="stack">
+          <button class="act" type="button" data-act="resume">RESUME</button>
+          <button class="act" type="button" data-act="pilot">PILOT</button>
+          <button class="act" type="button" data-act="title">TITLE</button>
+          <button class="act" type="button" id="mute-btn" data-act="mute">MUTE</button>
+        </div>
+        <ul class="controls">
+          <li><b>MOUSE</b><span>PITCH / ROLL</span></li>
+          <li><b>W / S</b><span>THROTTLE</span></li>
+          <li><b>WHEEL</b><span>THROTTLE</span></li>
+          <li><b>A / D</b><span>YAW</span></li>
+          <li><b>ARROWS</b><span>PITCH / ROLL</span></li>
+          <li><b>SHIFT</b><span>BOOST</span></li>
+          <li><b>C</b><span>BRAKE</span></li>
+          <li><b>SPACE / LMB</b><span>CANNON</span></li>
+          <li><b>F / RMB</b><span>MISSILE</span></li>
+          <li><b>R</b><span>RELOAD</span></li>
+          <li><b>ESC</b><span>HOLD</span></li>
+          <li><b>M</b><span>MUTE</span></li>
+        </ul>
+        <p class="aside">ATTITUDE HOLDS. A BANK TURNS THE JET.</p>
+      </div>
+    </section>
+
+    <div id="hud" class="hidden">
+      <canvas id="tape" width="420" height="44"></canvas>
+      <div id="hdg"><b id="hdg-num">000</b><em id="hdg-card">N</em></div>
+      <div id="ident"><span id="hud-call">MARLIN</span><span>KITE-4</span></div>
+      <div id="scoreblock"><b id="hud-score">0</b><span id="hud-best">BEST 0</span></div>
+      <div id="cross"><span></span><span></span><span></span><span></span></div>
+      <div id="lockmeter"><i></i></div>
+      <div id="locktext"></div>
+      <div id="trackbox" class="hidden"><i></i><i></i><i></i><i></i><span></span></div>
+      <div id="lead" class="hidden"></div>
+      <div id="edge" class="hidden"></div>
+      <div id="tele">
+        <div><b id="spd">0</b><span>M/S</span></div>
+        <div><b id="alt">0</b><span>ALT</span></div>
+        <div><b id="agl">0</b><span>AGL</span></div>
+        <div><b id="vsi">0</b><span>VSI</span></div>
+      </div>
+      <div class="bars">
+        <div>
+          <div class="bar" id="throttle"><i></i></div>
+          <span class="bar-label">THR</span>
+        </div>
+        <div>
+          <div class="bar" id="boost"><i></i></div>
+          <span class="bar-label">BST</span>
+        </div>
+      </div>
+      <canvas id="radar" width="168" height="168"></canvas>
+      <div id="weapons">
+        <em>GUN</em>
+        <div id="gun">36 / 180</div>
+        <em>MSL</em>
+        <div id="pips"><b></b><b></b><b></b><b></b></div>
+        <em>HP</em>
+        <div id="hp"><i></i></div>
+      </div>
+      <div id="hint"></div>
+      <div id="toast"></div>
+      <div id="hurt"></div>
+    </div>
+
+    <div id="death" class="hidden">
+      <div class="plate">
+        <p class="kicker">AIRFRAME LOST</p>
+        <h2 id="death-call">MARLIN</h2>
+        <p class="meta" id="death-reason">TERRAIN</p>
+        <p class="meta" id="death-score">SCORE 0</p>
+        <p class="meta" id="death-count">RETURNING 3</p>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

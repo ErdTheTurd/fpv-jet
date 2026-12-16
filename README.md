@@ -1,2 +1,85 @@
-# fpv-jet
-FPV Jet: first-person jet warfare browser game
+# FPV Jet
+
+An original low-poly, first-person jet combat game that runs in the browser. Flat colors, no textures, no build step.
+
+You design a pilot, then fly a kite-shaped fighter over a coast range. Take off from the strip or start in the air, shoot cannon and lock-on missiles at AI jets and ground pylons, and bring the airframe home after a crash.
+
+## Run locally
+
+The game is ES modules, so it has to be served over HTTP. Opening `index.html` as a file will not work.
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open http://localhost:8080
+
+A mouse and keyboard are the intended controls. Click the view once so the browser captures the mouse.
+
+## Flow
+
+Title screen, then:
+
+- **FLY** rolls you onto the coast-range runway. Hold W, and pull up once the board says so.
+- **AIR START** puts you in the air, already pointed at the fight.
+- **PILOT** opens the seat builder.
+
+The seat is saved in `localStorage` (`fpvjet.pilot.v1`). Wing stripes use the patch color. The nose and the helmet glass use the visor color. Skin and suit color the hands. The callsign is on the HUD and on the respawn card.
+
+Esc holds the sortie and lists the controls. M mutes the engine.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Mouse (pointer lock) | Pitch and roll |
+| W / S, or the wheel | Throttle |
+| A / D | Yaw |
+| Arrow keys | Pitch and roll |
+| Shift | Boost |
+| C | Brake |
+| Space or left click | Cannon |
+| F or right click | Missile, after a lock |
+| R | Reload |
+| Esc | Hold |
+| M | Mute |
+
+Attitude holds when you stop moving the mouse. A bank turns the jet. Level the wings to fly straight.
+
+## Art
+
+Every color lives in `js/palette.js`. The picture is flat-shaded facets, not textures.
+
+The type is **Big Shoulders Display** by Patric King, shipped under the SIL Open Font License. See `fonts/LICENSE`.
+
+Rendering uses a pinned copy of Three.js **r170** (`vendor/three/`), MIT. See `vendor/three/LICENSE`.
+
+## GitHub Pages later
+
+Pages is **not** turned on. Nothing in this repo publishes the site. When the owner wants it public, no build is required:
+
+1. Open the repository **Settings → Pages**.
+2. Under **Build and deployment**, choose **Deploy from a branch**.
+3. Branch `main`, folder **`/ (root)`**, then Save.
+
+Paths are relative, so a project site such as `https://<user>.github.io/fpv-jet/` works as well as a root site. `.nojekyll` is included so Jekyll does not swallow the asset folders.
+
+There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow unless a build step is introduced later.
+
+## What v1 does
+
+- Title, seat builder with a rotating low-poly figure, then flight
+- Runway takeoff and air start
+- Cannon, lock-on missiles, AI lancet jets, and flak pylons
+- Damage, crashes, respawn, score, and a saved best
+- HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, health, lock box, radar
+
+## Known gaps
+
+- The flight model is arcade. There is no fuel system, flaps, or per-part damage.
+- Lancets strafe and fire cannon. Pylons lob slow flak. They do not launch missiles, and they do not fly in formation.
+- One coast map.
+- Sound is procedural WebAudio only.
+- The tower and the river bridge stop you. Most other scenery does not.
+- The mouse aims only after a click. The keyboard flies either way.
+- No multiplayer and no campaign.
