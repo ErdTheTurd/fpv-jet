@@ -2,11 +2,19 @@ import * as THREE from "../vendor/three/three.module.min.js";
 import { BOX, CYL, Painter, compose } from "./geom.js";
 import { PALETTE, SUIT } from "./palette.js";
 import { livery, sanitizePilot } from "./pilot.js";
+import { assignRole, SHADOW } from "./style.js";
 
 export const EYE = new THREE.Vector3(0, 0.78, -0.95);
 
 function put(painter, spec, color) {
   painter.add(BOX, compose(spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6] || 0, spec[7] || 0, spec[8] || 0), color);
+}
+
+function part(geo, material, role, shadow) {
+  if (!geo || !geo.getAttribute("position") || geo.getAttribute("position").count === 0) return null;
+  const mesh = new THREE.Mesh(geo, material);
+  assignRole(mesh, role, shadow);
+  return mesh;
 }
 
 function wing(painter, side, color, accent) {
@@ -27,6 +35,7 @@ export function buildKite(pilot, view) {
   const { accent, nose } = livery(pilot);
   const lit = new Painter();
   const unlit = new Painter();
+  const canopy = new Painter();
   const hull = PALETTE.hull;
   const deep = PALETTE.hullDeep;
 
@@ -44,7 +53,7 @@ export function buildKite(pilot, view) {
       { x: 0, y: 0.08, z: -3.5, rx: 0.1, ry: 0.08 },
       { x: 0, y: 0.1, z: -2.6, rx: 0.05, ry: 0.04 },
     ], 6, nose, true, "z");
-    lit.loft([
+    canopy.loft([
       { x: 0, y: 0.42, z: -1.7, rx: 0.16, ry: 0.22 },
       { x: 0, y: 0.5, z: -1.05, rx: 0.28, ry: 0.32 },
       { x: 0, y: 0.4, z: -0.35, rx: 0.2, ry: 0.16 },
@@ -110,14 +119,22 @@ export function buildKite(pilot, view) {
     ], 4, PALETTE.slate, true, "z");
   }
 
-  return { lit: lit.geometry(), unlit: unlit.geometry() };
+  return { lit: lit.geometry(), unlit: unlit.geometry(), canopy: canopy.geometry() };
 }
 
 export function kiteMeshes(pilot, view, mats) {
   const built = buildKite(pilot, view);
   const group = new THREE.Group();
-  if (built.lit.getAttribute("position").count) group.add(new THREE.Mesh(built.lit, mats.lit));
-  if (built.unlit.getAttribute("position").count) group.add(new THREE.Mesh(built.unlit, mats.unlit));
+  const bodyShadow = view === "exterior" ? SHADOW.lit : SHADOW.none;
+  const pieces = [
+    [built.lit, mats.lit, "lit", bodyShadow],
+    [built.unlit, mats.unlit, "unlit", SHADOW.none],
+    [built.canopy, mats.canopy, "canopy", view === "exterior" ? SHADOW.canopy : SHADOW.none],
+  ];
+  for (const [geo, material, role, shadow] of pieces) {
+    const mesh = part(geo, material, role, shadow);
+    if (mesh) group.add(mesh);
+  }
   group.traverse((obj) => {
     obj.frustumCulled = false;
   });
@@ -127,6 +144,7 @@ export function kiteMeshes(pilot, view, mats) {
 export function buildLancetGeos() {
   const lit = new Painter();
   const unlit = new Painter();
+  const canopy = new Painter();
   lit.loft([
     { x: 0, y: 0.02, z: -4.3, rx: 0.02, ry: 0.02 },
     { x: 0, y: 0.04, z: -3.3, rx: 0.14, ry: 0.1 },
@@ -138,7 +156,7 @@ export function buildLancetGeos() {
     { x: 0, y: 0.05, z: -3.6, rx: 0.06, ry: 0.04 },
     { x: 0, y: 0.06, z: -4.15, rx: 0.015, ry: 0.012 },
   ], 5, PALETTE.signal, true, "z");
-  lit.loft([
+  canopy.loft([
     { x: 0, y: 0.28, z: -1.55, rx: 0.1, ry: 0.16 },
     { x: 0, y: 0.34, z: -0.7, rx: 0.16, ry: 0.2 },
     { x: 0, y: 0.22, z: 0.05, rx: 0.08, ry: 0.08 },
@@ -159,7 +177,7 @@ export function buildLancetGeos() {
   lit.add(CYL, compose(-0.18, 0, 3.45, 0.1, 0.28, 0.1, Math.PI / 2, 0, 0), PALETTE.field);
   lit.add(CYL, compose(0.18, 0, 3.45, 0.1, 0.28, 0.1, Math.PI / 2, 0, 0), PALETTE.field);
   unlit.add(BOX, compose(0, 0.04, -4.25, 0.06, 0.05, 0.1), PALETTE.signal);
-  return { lit: lit.geometry(), unlit: unlit.geometry() };
+  return { lit: lit.geometry(), unlit: unlit.geometry(), canopy: canopy.geometry() };
 }
 
 export function buildPylon(mats) {
@@ -175,7 +193,7 @@ export function buildPylon(mats) {
     { x: 0, y: 2.35, z: 0.1, rx: 0.1, rz: 0.1 },
   ], 6, PALETTE.slate, true, "y");
   base.add(BOX, compose(0, 1.05, 1.7, 0.22, 0.16, 0.7), PALETTE.signal);
-  group.add(new THREE.Mesh(base.geometry(), mats.lit));
+  group.add(part(base.geometry(), mats.prop, "prop", SHADOW.prop));
   const dish = new THREE.Group();
   const d = new Painter();
   d.loft([
@@ -184,7 +202,7 @@ export function buildPylon(mats) {
     { x: 0, y: 0, z: 0.16, rx: 1.15, ry: 0.2 },
   ], 7, PALETTE.brass, true, "z");
   d.add(BOX, compose(0, 0, 0.2, 0.22, 0.22, 0.08), PALETTE.signal);
-  dish.add(new THREE.Mesh(d.geometry(), mats.lit));
+  dish.add(part(d.geometry(), mats.prop, "prop", SHADOW.prop));
   dish.position.set(0, 2.45, 0.15);
   group.add(dish);
   group.traverse((obj) => {
@@ -250,8 +268,8 @@ export function buildRig(pilot, mats) {
   ], 5, PALETTE.hullDeep, true, "z");
   gloveOn(lit, -0.18, -0.1, -0.3, suit, glove, -1);
 
-  group.add(new THREE.Mesh(lit.geometry(), mats.lit));
-  group.add(new THREE.Mesh(unlit.geometry(), mats.unlit));
+  group.add(part(lit.geometry(), mats.lit, "lit", SHADOW.none));
+  group.add(part(unlit.geometry(), mats.unlit, "unlit", SHADOW.none));
   group.traverse((obj) => {
     obj.frustumCulled = false;
   });

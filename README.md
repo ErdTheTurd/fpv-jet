@@ -1,6 +1,6 @@
 # FPV Jet
 
-An original low-poly, first-person jet combat game that runs in the browser. Flat colors, no textures, no build step.
+An original low-poly, first-person jet combat game that runs in the browser. Full 3D is the default look. Retro is the flat, dithered one. No textures and no build step.
 
 You design a pilot, then fly a kite-shaped fighter over a coast range. Take off from the strip or start in the air, shoot cannon and lock-on missiles at AI jets and ground pylons, and bring the airframe home after a crash.
 
@@ -26,7 +26,7 @@ Title screen, then:
 
 The seat is saved in `localStorage` (`fpvjet.pilot.v1`). Wing stripes use the patch color. The nose and the helmet glass use the visor color. Skin and suit color the hands. The callsign is on the HUD and on the respawn card.
 
-Esc holds the sortie and lists the controls. M mutes the engine.
+Esc holds the sortie and lists the controls. M mutes the engine. V swaps the picture between Full 3D and Retro, and the title and hold screens have the same switch. The choice is saved in `localStorage` (`fpvjet.look.v1`).
 
 ## Controls
 
@@ -43,12 +43,13 @@ Esc holds the sortie and lists the controls. M mutes the engine.
 | R | Reload |
 | Esc | Hold |
 | M | Mute |
+| V | Full 3D / Retro |
 
 Attitude holds when you stop moving the mouse. A bank turns the jet. Level the wings to fly straight.
 
 ## Art
 
-Every color lives in `js/palette.js`. The picture is flat-shaded facets, not textures.
+Airframe, coast, and instrument colors live in `js/palette.js`. Both pictures are built in `js/style.js`: Full 3D smooths the facets and lights them, Retro keeps the facets and snaps the frame to a short palette. No textures.
 
 The type is **Big Shoulders Display** by Patric King, shipped under the SIL Open Font License. See `fonts/LICENSE`.
 
@@ -74,9 +75,9 @@ There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow 
 - Damage, crashes, respawn, score, and a saved best
 - HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, health, lock box, radar
 
-## Look previews (work in progress)
+## Look previews
 
-Open `preview/retro.html` or `preview/full3d.html` with `?shot=dogfight|wide|pilot`. These are marketing stills for two art directions, not the playable game.
+Open `preview/retro.html` or `preview/full3d.html` with `?shot=dogfight|wide|pilot`. These are stills of the same two looks the game uses, not a separate copy of the flight model.
 
 Capture all preview PNGs plus in-game frames:
 

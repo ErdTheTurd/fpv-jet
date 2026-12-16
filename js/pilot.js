@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { BOX, CYL, TORUS, Painter, compose, meshFrom } from "./geom.js";
 import { PALETTE, SKIN, HAIR, VISOR, SUIT, PATCH_COLOR } from "./palette.js";
+import { assignRole, SHADOW } from "./style.js";
 import { storageGet, storageSet } from "./util.js";
 
 export const FACES = ["BROAD", "NARROW", "KEEN"];
@@ -97,8 +98,11 @@ export function buildPilot(pilot, mats) {
   insignia(body, p.patch, patch);
 
   const group = new THREE.Group();
-  group.add(meshFrom(body, mats.lit));
+  const bodyMesh = meshFrom(body, mats.lit);
+  assignRole(bodyMesh, "lit", SHADOW.lit);
+  group.add(bodyMesh);
   const vis = meshFrom(glass, mats.glass);
+  assignRole(vis, "glass", SHADOW.glass);
   vis.renderOrder = 3;
   group.add(vis);
   return group;
