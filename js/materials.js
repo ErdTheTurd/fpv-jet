@@ -28,8 +28,8 @@ const FRAG = `
   void main() {
     vec3 n = normalize(vNormal);
     float ndl = dot(n, normalize(uSun));
-    float band = ndl > 0.22 ? 1.0 : (ndl > -0.12 ? 0.58 : 0.34);
-    float shade = mix(band, 1.0, uEmit);
+    float wrap = clamp(ndl * 0.72 + 0.28, 0.0, 1.0);
+    float shade = mix(0.46 + wrap * 0.62, 1.0, uEmit);
     vec3 col = vColor * shade;
     float fog = smoothstep(uFogNear, uFogFar, vDist);
     col = mix(col, uFog, fog);
@@ -72,8 +72,8 @@ export function createMaterials() {
   const shared = {
     uSun: { value: sun },
     uFog: { value: new THREE.Color(PALETTE.skyHorizon) },
-    uFogNear: { value: 380 },
-    uFogFar: { value: 2200 },
+    uFogNear: { value: 180 },
+    uFogFar: { value: 1450 },
   };
   function make(opacity, emit) {
     return new THREE.ShaderMaterial({

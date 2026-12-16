@@ -121,11 +121,9 @@ export function createUI(onAction) {
     const meter = document.querySelector("#lockmeter");
     const lockText = document.querySelector("#locktext");
     meter.classList.toggle("hidden", !h.tracking);
-    lockText.classList.toggle("hidden", !h.tracking);
+    lockText.classList.add("hidden");
     if (h.tracking) {
       meter.querySelector("i").style.width = Math.round(h.lockPct * 100) + "%";
-      lockText.textContent = h.locked ? "LOCK" : "TRACK";
-      lockText.classList.toggle("on", h.locked);
     }
     place("#trackbox", h.track);
     place("#lead", h.lead);

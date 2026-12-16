@@ -270,27 +270,30 @@ button.swatch[aria-pressed="true"] {
 
 #tape {
   position: absolute;
-  top: 18px;
+  top: 10px;
   left: 50%;
-  width: 420px;
-  height: 44px;
+  width: 360px;
+  height: 28px;
   transform: translateX(-50%);
 }
 
 #hdg {
   position: absolute;
-  top: 62px;
+  top: 40px;
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 #hdg b {
   display: block;
-  font-size: 2rem;
+  font-size: 1.55rem;
   font-weight: 700;
-  line-height: 0.8;
-  letter-spacing: 0.08em;
+  line-height: 1;
+  letter-spacing: 0.12em;
 }
 
 #hdg em {
@@ -348,9 +351,9 @@ button.swatch[aria-pressed="true"] {
 #lockmeter {
   position: absolute;
   left: 50%;
-  top: calc(50% + 22px);
-  width: 84px;
-  height: 4px;
+  top: calc(50% - 26px);
+  width: 72px;
+  height: 3px;
   transform: translateX(-50%);
   border: 1px solid var(--brass);
 }
@@ -365,12 +368,12 @@ button.swatch[aria-pressed="true"] {
 #locktext {
   position: absolute;
   left: 50%;
-  top: calc(50% + 30px);
+  top: calc(50% - 44px);
   transform: translateX(-50%);
   font-weight: 700;
   letter-spacing: 0.18em;
   color: var(--brass);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 
 #locktext.on { color: var(--signal); }
@@ -399,13 +402,13 @@ button.swatch[aria-pressed="true"] {
 #trackbox span {
   position: absolute;
   left: 50%;
-  top: 100%;
+  bottom: 100%;
   transform: translateX(-50%);
-  margin-top: 4px;
+  margin-bottom: 4px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   white-space: nowrap;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
 }
 
 #lead {
@@ -426,18 +429,22 @@ button.swatch[aria-pressed="true"] {
 
 #tele {
   position: absolute;
-  left: 26px;
-  bottom: 24px;
-  display: flex;
-  gap: 22px;
-  align-items: flex-end;
+  left: 24px;
+  bottom: 22px;
+  display: grid;
+  grid-template-columns: repeat(4, 76px);
+  gap: 8px;
+  align-items: end;
 }
+
+#tele div { min-width: 0; }
 
 #tele b {
   display: block;
-  font-size: 3.1rem;
+  font-size: 2.15rem;
   font-weight: 700;
-  line-height: 0.78;
+  line-height: 0.85;
+  font-variant-numeric: tabular-nums;
 }
 
 #tele span, .bar-label, #weapons em {
@@ -451,10 +458,10 @@ button.swatch[aria-pressed="true"] {
 
 .bars {
   position: absolute;
-  left: 250px;
-  bottom: 26px;
+  left: 348px;
+  bottom: 22px;
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-end;
 }
 
@@ -514,10 +521,10 @@ button.swatch[aria-pressed="true"] {
 
 #radar {
   position: absolute;
-  right: 26px;
-  bottom: 118px;
-  width: 168px;
-  height: 168px;
+  right: 24px;
+  bottom: 132px;
+  width: 148px;
+  height: 148px;
   background: transparent;
 }
 
@@ -530,7 +537,7 @@ button.swatch[aria-pressed="true"] {
   border-left: 4px solid var(--signal);
 }
 
-#hint { left: 50%; bottom: 132px; transform: translateX(-50%); color: var(--brass); }
+#hint { left: 50%; bottom: 118px; transform: translateX(-50%); color: var(--brass); }
 #toast { left: 26px; top: 92px; color: var(--ink); }
 
 #hint:empty, #toast:empty { display: none; }

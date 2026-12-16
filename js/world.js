@@ -220,40 +220,39 @@ function buildWater(material) {
 
 function buildClouds(material) {
   const p = new Painter();
-  for (let i = 0; i < 9; i++) {
-    const x = (hash2(i, 3) - 0.5) * 3600;
-    const z = (hash2(3, i) - 0.5) * 3600;
-    const y = 340 + hash2(i, 8) * 140;
-    const n = 4 + (i % 3);
-    for (let k = 0; k < n; k++) {
-      const ox = (hash2(i + k, k) - 0.5) * 28;
-      const oz = (hash2(k, i + 2) - 0.5) * 18;
-      const oy = (hash2(k + 5, i) - 0.4) * 6;
-      const s = 8 + hash2(k, i + 9) * 14;
-      put(
-        p,
-        x + ox,
-        y + oy,
-        z + oz,
-        s,
-        3.5 + (k % 2),
-        s * 0.72,
-        k % 2 ? PALETTE.cloud : PALETTE.cloudDeep,
-      );
+  for (let i = 0; i < 8; i++) {
+    const x = (hash2(i, 3) - 0.5) * 3400;
+    const z = (hash2(3, i) - 0.5) * 3400;
+    const y = 380 + hash2(i, 8) * 160;
+    const blobs = 3 + (i % 3);
+    for (let k = 0; k < blobs; k++) {
+      const ox = (hash2(i + k, k) - 0.5) * 36;
+      const oz = (hash2(k, i + 2) - 0.5) * 22;
+      const oy = (hash2(k + 5, i) - 0.5) * 8;
+      const rx = 10 + hash2(k, i + 9) * 16;
+      const rz = rx * (0.55 + hash2(i, k) * 0.35);
+      const ry = 3.2 + (k % 2) * 1.4;
+      p.loft([
+        { x: x + ox, y: y + oy, z: z + oz - rz, rx: rx * 0.35, ry: ry * 0.4 },
+        { x: x + ox, y: y + oy + ry * 0.3, z: z + oz, rx, ry },
+        { x: x + ox, y: y + oy, z: z + oz + rz * 0.8, rx: rx * 0.3, ry: ry * 0.35 },
+      ], 7, k % 2 ? PALETTE.cloud : PALETTE.cloudDeep, true, "z");
     }
   }
-  const mesh = new THREE.Mesh(p.geometry(), material);
-  return mesh;
+  return new THREE.Mesh(p.geometry(), material);
 }
 
 export function buildHangar(mats) {
   const group = new THREE.Group();
   const p = new Painter();
-  put(p, 0, -0.12, 0.2, 8, 0.24, 7, PALETTE.rockDark);
-  put(p, 0, 1.7, -1.7, 6.6, 3.4, 0.18, PALETTE.slate);
-  put(p, 0, 2.45, -1.58, 6.6, 0.12, 0.08, PALETTE.brass);
-  put(p, -3.15, 1.7, -1.58, 0.16, 3.4, 0.1, PALETTE.signal);
-  put(p, -3.25, 1.3, -0.4, 0.18, 2.6, 2.4, PALETTE.slate);
+  put(p, 0, -0.08, 0.4, 7.2, 0.16, 6.2, PALETTE.rockDark);
+  put(p, 0, -0.01, 0.4, 0.08, 0.02, 5.4, PALETTE.brass);
+  put(p, 0, 1.85, -2.15, 7.4, 3.7, 0.16, PALETTE.slate);
+  for (let i = -3; i <= 3; i++) {
+    put(p, i * 0.95, 1.85, -2.04, 0.06, 3.5, 0.06, i % 2 ? PALETTE.rockDark : PALETTE.enemyDeep);
+  }
+  put(p, 0, 3.35, -1.94, 7.4, 0.1, 0.08, PALETTE.brass);
+  put(p, -3.55, 1.7, -0.6, 0.14, 3.2, 2.8, PALETTE.slate);
   group.add(new THREE.Mesh(p.geometry(), mats.lit));
   const stand = new Painter();
   stand.add(CYL, compose(0, 0.09, 0, 0.48, 0.18, 0.48), PALETTE.slate);

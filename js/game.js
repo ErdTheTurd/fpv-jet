@@ -818,9 +818,9 @@ export class Game {
     this.figure.rotation.y = this.pilotYaw;
     this.figure.rotation.x = this.pilotPitch;
     this.camera.up.set(0, 1, 0);
-    this.camera.position.set(0.25, 1.32, 3.5);
-    this.camera.lookAt(0, 1.08, 0);
-    this.setFov(36);
+    this.camera.position.set(1.15, 1.42, 3.15);
+    this.camera.lookAt(0, 1.2, 0);
+    this.setFov(32);
     this.audio.engine(0, false, false);
   }
 
@@ -839,7 +839,7 @@ export class Game {
     this.camera.position.copy(p.pos).add(A);
     this.camera.quaternion.copy(p.quat);
     this.camera.up.set(0, 1, 0).applyQuaternion(p.quat);
-    this.setFov(76 + (this.boosting ? 6 : 0));
+    this.setFov(82 + (this.boosting ? 4 : 0));
   }
 
   followWorld() {
