@@ -12,56 +12,40 @@ export const RUNWAY = { x: 0, z: 140, halfW: 16, halfL: 250 };
 // South threshold, nose pointed north (-Z).
 export const SPAWN = { x: 0, z: 355 };
 
-export const AIR_SPAWN = { x: 30, y: 200, z: -480 };
-export const COMBAT = { x: 160, y: 220, z: -1080 };
+// Air start sits over the valley mouth, already inside the fight.
+export const AIR_SPAWN = { x: 180, y: 190, z: -280 };
+export const COMBAT = { x: 220, y: 200, z: -420 };
 export const TOWER = { x: 42, z: 250, r: 3.1, h: 34 };
 
+// Named places. The height field below is built around these, not around noise.
+export const TOWN = { x: 640, z: 70 };
+export const CANYON = { x: 1040, z: -880 };
+export const ANVIL = { x: 1560, z: -240 };
+export const HARBOR = { x: -390, z: 220 };
+
 export const PYLONS = [
-  { x: 520, z: -760 },
-  { x: 760, z: -980 },
-  { x: 460, z: -1240 },
-  { x: 680, z: -540 },
-  { x: 900, z: -820 },
+  { x: 660, z: 40 },
+  { x: 980, z: -420 },
+  { x: 1500, z: -220 },
+  { x: 260, z: -980 },
+  { x: -180, z: 80 },
 ];
 
 export function bridgeSpec() {
-  const x = -500;
-  const z = -920;
-  return { x, z, deck: 23.5, halfAcross: 100, halfWide: 5.5, thick: 1.1 };
+  return { x: 420, z: -260, deck: 36, halfAcross: 80, halfWide: 6, thick: 1.2 };
+}
+
+// West of this line is open water. The curve is a drawn shore, not a noise field.
+export function shoreX(z) {
+  return -520
+    + Math.sin(z * 0.00105) * 150
+    + Math.sin(z * 0.00041 + 0.8) * 70;
 }
 
 export function hash2(ix, iz) {
   let n = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
-
-function noise(x, z) {
-  const x0 = Math.floor(x);
-  const z0 = Math.floor(z);
-  const tx = x - x0;
-  const tz = z - z0;
-  const sx = tx * tx * (3 - 2 * tx);
-  const sz = tz * tz * (3 - 2 * tz);
-  const a = hash2(x0, z0);
-  const b = hash2(x0 + 1, z0);
-  const c = hash2(x0, z0 + 1);
-  const d = hash2(x0 + 1, z0 + 1);
-  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
-}
-
-function fbm(x, z) {
-  let f = 0;
-  let a = 0.5;
-  let s = 0;
-  for (let i = 0; i < 5; i++) {
-    f += a * noise(x, z);
-    s += a;
-    x = x * 2.03 + 1.7;
-    z = z * 2.03 - 2.1;
-    a *= 0.5;
-  }
-  return f / s;
 }
 
 export function onAirfield(x, z) {
@@ -85,30 +69,41 @@ function flattenAirfield(h, x, z) {
   return h * (1 - s) + AIR_H * s;
 }
 
+function smooth01(t) {
+  const u = clamp01(t);
+  return u * u * (3 - 2 * u);
+}
+
+function blob(x, z, cx, cz, rx, rz) {
+  const d = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2;
+  return clamp01(1 - d);
+}
+
 export function terrainHeight(x, z) {
-  const n = fbm(x * 0.00042, z * 0.00042);
-  const n2 = fbm(x * 0.0011 + 12, z * 0.0011 - 6);
-  let h = 18 + n * 30 + n2 * 12;
+  const shore = shoreX(z);
+  const inland = x - shore;
+  let h = inland < 0 ? 2.4 + inland * 0.015 : 8 + smooth01(Math.min(1, inland / 220)) * 18;
 
-  const mtn = Math.exp(-((x - 1900) * (x - 1900)) / (2 * 700 * 700));
-  const rid = fbm(x * 0.0013 + 4, z * 0.0013);
-  h += mtn * (36 + rid * 230);
+  h += blob(x, z, -300, 200, 180, 140) * 10 * (inland > -40 ? 1 : 0);
 
-  const north = Math.exp(-((z + 1900) * (z + 1900)) / (2 * 520 * 520))
-    * Math.exp(-((x - 200) * (x - 200)) / (2 * 900 * 900));
-  h += north * 100 * fbm(x * 0.002 + 2, z * 0.002);
+  const valley = Math.exp(-((z + 260) ** 2) / (2 * 78 * 78));
+  const valleyOn = smooth01(clamp01((x + 200) / 180)) * smooth01(clamp01((1280 - x) / 220));
+  h -= valley * valleyOn * 16;
 
-  const isle = Math.exp(-((x + 1580) * (x + 1580) + (z + 220) * (z + 220)) / (2 * 170 * 170));
+  const inSlot = smooth01(clamp01((-z - 280) / 220)) * smooth01(clamp01((1680 + z) / 260));
+  const floor = Math.exp(-((x - CANYON.x) ** 2) / (2 * 70 * 70));
+  h = h * (1 - floor * inSlot * 0.92) + 14 * floor * inSlot * 0.92;
+  h += Math.exp(-((x - (CANYON.x - 150)) ** 2) / (2 * 55 * 55)) * inSlot * 120;
+  h += Math.exp(-((x - (CANYON.x + 160)) ** 2) / (2 * 64 * 64)) * inSlot * 150;
 
-  const bay = Math.exp(-((x + 1600) * (x + 1600)) / (2 * 820 * 820) - ((z + 80) * (z + 80)) / (2 * 980 * 980));
-  h = h * (1 - bay * 0.96) + 3.2 * bay * 0.96;
-  h += isle * 34;
+  const anvil = blob(x, z, ANVIL.x, ANVIL.z, 200, 150);
+  h += smooth01(Math.min(1, anvil * 1.35)) * 210;
 
-  // East-west river at z = -920, opening into the western bay.
-  const along = clamp01((x + 1750) / 200) * clamp01((280 - x) / 200);
-  const across = Math.exp(-((z + 920) * (z + 920)) / (2 * 62 * 62));
-  const depth = 15 + 12 * clamp01(-x / 900);
-  h -= across * along * depth;
+  const ridge = Math.exp(-((z + 1480) ** 2) / (2 * 160 * 160));
+  const ridgeOn = smooth01(clamp01((x + 80) / 300)) * smooth01(clamp01((1900 - x) / 300));
+  h += ridge * ridgeOn * 170;
+
+  h += blob(x, z, -980, 40, 90, 70) * 42;
 
   h = flattenAirfield(h, x, z);
   return h;
@@ -125,12 +120,12 @@ export function overSea(x, z) {
 
 export function terrainTint(x, z, h) {
   if (onAirfield(x, z)) return PALETTE.sand;
-  if (Math.abs(h - AIR_H) < 1.6) return PALETTE.sand;
-  if (h < WATER + 0.4) return PALETTE.waterDeep;
-  const slope = Math.hypot(terrainHeight(x + 18, z) - h, terrainHeight(x, z + 18) - h) / 18;
-  if (h < WATER + 3.1 && slope < 0.35) return PALETTE.sand;
-  if (h > 190 || slope > 0.62) return PALETTE.rock;
-  if (slope > 0.34 || h > 110) return PALETTE.rockDark;
-  if (h < 42) return PALETTE.scrub;
+  if (h < WATER + 0.35) return PALETTE.waterDeep;
+  if (h < WATER + 2.4) return PALETTE.sand;
+  if (Math.abs(x - CANYON.x) < 80 && z < -300 && z > -1600 && h < 40) return PALETTE.rockDark;
+  if (h > 200) return PALETTE.rock;
+  if (h > 120) return PALETTE.rockDark;
+  if (Math.hypot(x - TOWN.x, z - TOWN.z) < 140) return PALETTE.sandDeep;
+  if (h < 36) return PALETTE.scrub;
   return PALETTE.scrubDeep;
 }

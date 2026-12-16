@@ -117,14 +117,22 @@ export function stepFlight(p, input, dt) {
     if (steep > 0.5) p.speed = Math.max(55, p.speed - (steep - 0.5) * 8 * dt);
   }
 
-  let want = 34 + p.throttle * 128;
-  if (!p.airborne) want = p.throttle * 94;
-  if (input.boosting && p.airborne) want += 62;
-  if (input.brake) want = Math.min(want, p.airborne ? 52 : 0);
-  const accel = input.brake ? 40 : input.boosting ? 30 : 20;
+  let want = 62 + p.throttle * 128;
+  if (!p.airborne) want = p.throttle * 108;
+  if (input.boosting && p.airborne) want += 78;
+  if (input.brake) want = Math.min(want, p.airborne ? 70 : 0);
+  const accel = input.brake ? 70 : input.boosting ? 62 : 48;
   if (p.speed < want) p.speed = Math.min(want, p.speed + accel * dt);
-  else p.speed = Math.max(want, p.speed - (input.brake ? 46 : 13) * dt);
-  p.speed = clamp(p.speed, 0, 245);
+  else p.speed = Math.max(want, p.speed - (input.brake ? 64 : 22) * dt);
+  p.speed = clamp(p.speed, 0, 290);
+
+  if (p.airborne && input.level) {
+    const bankNow = bankAngle(p.quat);
+    if (Math.abs(bankNow) > 0.03) rotateBody(p.quat, 0, -clamp(bankNow, -1.2, 1.2) * Math.min(1, dt * 3.4), 0);
+    const hold = readPitch(p.quat);
+    const aim = 0.05;
+    if (Math.abs(hold - aim) > 0.03) rotateBody(p.quat, clamp(aim - hold, -0.9, 0.9) * Math.min(1, dt * 1.8), 0, 0);
+  }
 
   bodyAxes(p.quat, _f, _u, _r);
   const pitch = Math.asin(clamp(_f.y, -1, 1));

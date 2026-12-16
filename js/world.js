@@ -4,13 +4,16 @@ import { createSky } from "./materials.js";
 import { PALETTE } from "./palette.js";
 import {
   AIR_H,
+  ANVIL,
+  HARBOR,
   SPAWN,
   TOWER,
+  TOWN,
   WATER,
   bridgeSpec,
   hash2,
-  onAirfield,
   onRunway,
+  shoreX,
   terrainHeight,
   terrainTint,
 } from "./terrain.js";
@@ -97,21 +100,33 @@ function addRunway(p) {
 }
 
 function addTown(p) {
-  const spots = [
-    [-980, 80, 6, 4, 8],
-    [-940, 120, 4, 7, 5],
-    [-1010, 40, 5, 3, 6],
-    [-900, 20, 8, 5, 10],
-    [-860, -40, 3, 6, 4],
+  const blocks = [
+    [0, 0, 9, 6, 11, PALETTE.sandDeep],
+    [16, 8, 6, 11, 7, PALETTE.hullDeep],
+    [-14, 10, 7, 4, 8, PALETTE.slate],
+    [8, -16, 5, 8, 5, PALETTE.rockDark],
+    [-8, -14, 4, 14, 4, PALETTE.field],
+    [22, -6, 8, 3, 6, PALETTE.sand],
   ];
-  for (const [x, z, w, h, d] of spots) {
-    const ground = Math.max(terrainHeight(x, z), WATER);
-    if (ground > 40) continue;
-    put(p, x, ground + h * 0.5, z, w, h, d, h > 5 ? PALETTE.sandDeep : PALETTE.hullDeep);
-    put(p, x, ground + h + 0.15, z, w * 1.05, 0.3, d * 1.05, PALETTE.field);
+  for (const [dx, dz, w, h, d, color] of blocks) {
+    const x = TOWN.x + dx;
+    const z = TOWN.z + dz;
+    const ground = terrainHeight(x, z);
+    put(p, x, ground + h * 0.5, z, w, h, d, color);
+    put(p, x, ground + h + 0.2, z, w + 0.6, 0.4, d + 0.6, PALETTE.slate);
   }
-  put(p, -1100, WATER + 0.4, -40, 3, 0.8, 14, PALETTE.hullDeep, 0.05, 0.4, 0);
-  put(p, -1096, WATER + 1.6, -34, 0.2, 2.2, 0.2, PALETTE.slate);
+  const hx = HARBOR.x;
+  const hz = HARBOR.z;
+  const hy = Math.max(terrainHeight(hx, hz), WATER);
+  put(p, hx, hy + 0.4, hz, 8, 0.5, 36, PALETTE.slate);
+  put(p, hx - 6, WATER + 1.2, hz + 20, 4, 1.4, 18, PALETTE.hullDeep, 0.04, 0.2, 0);
+  put(p, hx + 10, WATER + 0.9, hz - 16, 3.2, 1.1, 12, PALETTE.sandDeep, -0.03, -0.3, 0);
+  const lx = shoreX(-640) + 28;
+  const lz = -640;
+  const lh = terrainHeight(lx, lz);
+  put(p, lx, lh + 7, lz, 2.2, 14, 2.2, PALETTE.ink);
+  put(p, lx, lh + 14.4, lz, 3.4, 0.6, 3.4, PALETTE.signal);
+  put(p, ANVIL.x, terrainHeight(ANVIL.x, ANVIL.z) + 1.2, ANVIL.z, 6, 2.2, 6, PALETTE.sand);
 }
 
 const RUNWAY_CENTER = { x: 0, z: 140 };
@@ -146,42 +161,29 @@ function addShack(p) {
 }
 
 function addWreck(p) {
-  const x = -1720;
-  const z = -360;
-  if (terrainHeight(x, z) > WATER + 1) return;
-  put(p, x, WATER - 0.2, z, 4.5, 1.6, 16, PALETTE.hullDeep, 0.08, 0.5, 0.2);
-  put(p, x + 1, WATER + 1.4, z - 3, 0.3, 2.4, 0.3, PALETTE.rockDark);
+  const x = shoreX(40) - 80;
+  const z = 40;
+  put(p, x, WATER - 0.1, z, 4.2, 1.5, 14, PALETTE.hullDeep, 0.1, 0.6, 0.15);
+  put(p, x + 1, WATER + 1.3, z - 2, 0.28, 2.2, 0.28, PALETTE.rockDark);
 }
 
 function addScatter(p) {
-  let trees = 0;
-  let rocks = 0;
-  const bridge = bridgeSpec();
-  for (let iz = -16; iz <= 16; iz++) {
-    for (let ix = -16; ix <= 16; ix++) {
-      const jx = hash2(ix, iz);
-      const jz = hash2(iz + 4, ix - 2);
-      const x = ix * 230 + (jx - 0.5) * 170;
-      const z = iz * 230 + (jz - 0.5) * 170;
-      if (onAirfield(x, z)) continue;
-      if (Math.hypot(x - TOWER.x, z - TOWER.z) < 22) continue;
-      if (Math.abs(x - bridge.x) < 30 && Math.abs(z - bridge.z) < bridge.halfAcross + 10) continue;
-      const h = terrainHeight(x, z);
-      if (h < WATER + 2) continue;
-      const slope = Math.hypot(terrainHeight(x + 16, z) - h, terrainHeight(x, z + 16) - h) / 16;
-      if (trees < 200 && slope < 0.33 && h < 78 && jx > 0.55) {
-        const s = 0.75 + jz * 0.7;
-        const trunk = h + 0.35 * s;
-        put(p, x, trunk, z, 0.18 * s, 0.7 * s, 0.18 * s, PALETTE.rockDark);
-        p.add(CONE, compose(x, h + 1.15 * s, z, 0.62 * s, 1.25 * s, 0.62 * s), jx > 0.78 ? PALETTE.scrubDeep : PALETTE.scrub);
-        trees++;
-      } else if (rocks < 70 && (slope > 0.38 || h > 120) && jz > 0.4) {
-        const s = 0.8 + jx * 1.6;
-        put(p, x, h + 0.4 * s, z, 1.1 * s, 0.7 * s, 0.9 * s, PALETTE.rock, jx, jz * 2, jx * 1.4);
-        if (jx > 0.7) put(p, x + 0.6, h + 0.7 * s, z - 0.3, 0.6 * s, 0.5 * s, 0.55 * s, PALETTE.rockDark, jz, 0.4, 0);
-        rocks++;
-      }
-    }
+  const grove = [
+    [520, 180], [548, 210], [500, 230], [560, 160], [490, 150],
+    [700, 200], [730, 240], [680, 260],
+  ];
+  for (const [x, z] of grove) {
+    const h = terrainHeight(x, z);
+    if (h < WATER + 2) continue;
+    put(p, x, h + 0.5, z, 0.22, 0.9, 0.22, PALETTE.rockDark);
+    p.add(CONE, compose(x, h + 1.5, z, 0.7, 1.4, 0.7), PALETTE.scrub);
+  }
+  const rocks = [
+    [900, -500], [1120, -700], [980, -1100], [1200, -1400], [860, -900],
+  ];
+  for (const [x, z] of rocks) {
+    const h = terrainHeight(x, z);
+    put(p, x, h + 1.1, z, 2.4, 1.6, 1.8, PALETTE.rock, 0.2, 0.4, 0.1);
   }
 }
 

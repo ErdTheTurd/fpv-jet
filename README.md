@@ -44,7 +44,14 @@ Esc holds the sortie and lists the controls. M mutes the engine.
 | Esc | Hold |
 | M | Mute |
 
-Attitude holds when you stop moving the mouse. A bank turns the jet. Level the wings to fly straight.
+The mouse is a raw stick: it pitches and rolls with no smoothing. Leave it alone for a moment and the wings level. A bank still turns the jet. Speed lines show up once you are moving.
+
+Two art-direction previews live next to the game and are not the flight itself:
+
+- `preview/retro.html` is a low-resolution dithered picture.
+- `preview/full3d.html` is a lit, shaded picture of the same dogfight.
+
+Add `?shot=dogfight`, `?shot=wide`, or `?shot=pilot` to open that frame. Keys 1, 2, and 3 switch frames too.
 
 ## Art
 
@@ -56,7 +63,7 @@ Rendering uses a pinned copy of Three.js **r170** (`vendor/three/`), MIT. See `v
 
 ## GitHub Pages later
 
-Pages is **not** turned on. Nothing in this repo publishes the site. When the owner wants it public, no build is required:
+Pages already serves `main`. This branch does not change that site. If you ever publish again, no build is required:
 
 1. Open the repository **Settings → Pages**.
 2. Under **Build and deployment**, choose **Deploy from a branch**.
@@ -78,7 +85,7 @@ There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow 
 
 - The flight model is arcade. There is no fuel system, flaps, or per-part damage.
 - Lancets strafe and fire cannon. Pylons lob slow flak. They do not launch missiles, and they do not fly in formation.
-- One coast map.
+- One hand-laid coast: a field, a harbor, a town, a canyon, a mesa, and a north ridge.
 - Sound is procedural WebAudio only.
 - The tower and the river bridge stop you. Most other scenery does not.
 - The mouse aims only after a click. The keyboard flies either way.

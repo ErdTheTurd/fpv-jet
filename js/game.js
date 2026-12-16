@@ -9,7 +9,6 @@ import { buildPilot, defaultPilot, loadPilot, sanitizePilot, savePilot } from ".
 import {
   AIR_H,
   AIR_SPAWN,
-  COMBAT,
   GEAR,
   PYLONS,
   SPAWN,
@@ -59,6 +58,9 @@ export class Game {
     this.nudge = 0;
     this.mousePitch = 0;
     this.mouseRoll = 0;
+    this.steerT = 1;
+    this.gSmooth = new THREE.Vector3();
+    this.wave = 1;
     this.shake = 0;
     this.dragging = false;
     this.dragCool = 0;
@@ -101,6 +103,8 @@ export class Game {
     this.scene.background = new THREE.Color(PALETTE.skyHorizon);
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.05, 14000);
     this.scene.add(this.camera);
+    this.streaks = makeStreaks();
+    this.camera.add(this.streaks);
 
     this.mats = createMaterials();
     this.world = buildWorld(this.mats);
@@ -189,8 +193,9 @@ export class Game {
     }, { passive: false });
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== this.canvas) return;
-      this.mouseRoll += e.movementX * 0.0026;
-      this.mousePitch += -e.movementY * 0.0022;
+      this.mouseRoll += e.movementX * 0.0038;
+      this.mousePitch += -e.movementY * 0.0032;
+      this.steerT = 0;
     });
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.canvas.addEventListener("pointerdown", (e) => {
@@ -351,11 +356,11 @@ export class Game {
     this.holdPose = false;
     this.firing = false;
     refill(this.player, 0);
-    this.resetActors();
     this.hideTransient();
     this.applyLivery(this.pilot);
     if (kind === "air") this.placeAir();
     else this.placeRunway();
+    this.resetActors();
     this.setMode("play");
     this.canvas.requestPointerLock();
     this.audio.resume();
@@ -511,14 +516,17 @@ export class Game {
     let pitchRate = 0;
     let rollRate = 0;
     let yawRate = 0;
-    if (k.has("ArrowUp")) pitchRate += 1.05;
-    if (k.has("ArrowDown")) pitchRate -= 1.05;
-    if (k.has("ArrowLeft")) rollRate -= 1.75;
-    if (k.has("ArrowRight")) rollRate += 1.75;
-    if (k.has("KeyA")) yawRate -= 0.95;
-    if (k.has("KeyD")) yawRate += 0.95;
+    if (k.has("ArrowUp")) pitchRate += 1.7;
+    if (k.has("ArrowDown")) pitchRate -= 1.7;
+    if (k.has("ArrowLeft")) rollRate -= 2.6;
+    if (k.has("ArrowRight")) rollRate += 2.6;
+    if (k.has("KeyA")) yawRate -= 1.25;
+    if (k.has("KeyD")) yawRate += 1.25;
     const pitchStep = this.mousePitch;
     const rollStep = this.mouseRoll;
+    const steered = pitchStep !== 0 || rollStep !== 0 || pitchRate !== 0 || rollRate !== 0;
+    if (steered) this.steerT = 0;
+    else this.steerT += dt;
     this.mousePitch = 0;
     this.mouseRoll = 0;
     const p = this.player;
@@ -536,6 +544,7 @@ export class Game {
       boosting,
       brake: k.has("KeyC"),
       pull: pitchRate > 0.2 || pitchStep > 0.01,
+      level: this.steerT > 0.18 && p.airborne,
     };
   }
 
@@ -640,9 +649,16 @@ export class Game {
   }
 
   stepEnemies(dt, think) {
+    const aliveBefore = this.enemies.reduce((n, e) => n + (e.alive ? 1 : 0), 0);
     for (const e of this.enemies) {
       if (!e.alive) {
         e.respawn -= dt;
+        if (e.respawn <= 0 && aliveBefore === 0) {
+          this.wave += 1;
+          this.say("WAVE  " + this.wave);
+          for (const other of this.enemies) this.reviveEnemy(other);
+          break;
+        }
         if (e.respawn <= 0) this.reviveEnemy(e);
         continue;
       }
@@ -784,7 +800,7 @@ export class Game {
     if (ent.hp > 0) return;
     ent.alive = false;
     ent.mesh.visible = false;
-    ent.respawn = ent.kind === "jet" ? 7.5 : 24;
+    ent.respawn = ent.kind === "jet" ? 2.4 : 24;
     this.burst(ent.pos, ent.kind === "jet" ? 1.7 : 1.25);
     this.audio.explosion();
     const pts = ent.kind === "jet" ? 100 : 50;
@@ -837,7 +853,7 @@ export class Game {
     this.audio.engine(0, false, false);
   }
 
-  updateCamera() {
+  updateCamera(dt = 0.016) {
     const p = this.player;
     if (!p.alive) {
       A.set(0, 0.4, 1).applyQuaternion(p.quat);
@@ -849,15 +865,47 @@ export class Game {
       return;
     }
     A.copy(EYE).applyQuaternion(p.quat);
-    this.camera.position.copy(p.pos).add(A);
+    this.gSmooth.lerp(p.vel, 1 - Math.exp(-7 * (dt || 0.016)));
+    D.copy(p.vel).sub(this.gSmooth);
+    this.camera.position.copy(p.pos).add(A).addScaledVector(D, -0.014);
     this.camera.quaternion.copy(p.quat);
     this.camera.up.set(0, 1, 0).applyQuaternion(p.quat);
+    this.updateStreaks(p);
     this.shake = Math.max(0, this.shake - 0.016 * 3.2);
     if (this.shake > 0.01) {
       this.camera.position.x += Math.sin(this.time * 47) * this.shake * 0.035;
       this.camera.position.y += Math.cos(this.time * 61) * this.shake * 0.028;
     }
-    this.setFov(82 + (this.boosting ? 4 : 0));
+    const rush = p.airborne ? clamp((p.speed - 90) / 140, 0, 1) : 0;
+    const low = p.airborne ? clamp(1 - Math.max(0, p.pos.y - surfaceY(p.pos.x, p.pos.z)) / 90, 0, 1) : 0;
+    this.setFov(76 + rush * 10 + low * rush * 6 + (this.boosting ? 4 : 0));
+  }
+
+  updateStreaks(p) {
+    const lines = this.streaks;
+    if (!lines) return;
+    const show = this.mode === "play" && p.alive && p.airborne && p.speed > 95;
+    lines.visible = show;
+    if (!show) return;
+    lines.material.opacity = clamp((p.speed - 95) / 80, 0.15, 0.7);
+    const pos = lines.geometry.attributes.position;
+    const step = 0.04 + p.speed * 0.0016;
+    for (let i = 0; i < pos.count; i += 2) {
+      let z0 = pos.getZ(i) + step;
+      let z1 = pos.getZ(i + 1) + step;
+      if (z0 > -1.2) {
+        const ang = (i * 17) % 628 / 100;
+        const rad = 0.35 + ((i * 13) % 50) / 40;
+        const x = Math.cos(ang) * rad;
+        const y = Math.sin(ang) * rad * 0.55 - 0.05;
+        pos.setXYZ(i, x, y, -8 - (i % 5));
+        pos.setXYZ(i + 1, x, y, -8 - (i % 5) - 0.7);
+      } else {
+        pos.setZ(i, z0);
+        pos.setZ(i + 1, z1);
+      }
+    }
+    pos.needsUpdate = true;
   }
 
   followWorld() {
@@ -904,11 +952,26 @@ export class Game {
       const view = this.project(this.lock.pos);
       const dist = Math.round(this.lock.pos.distanceTo(p.pos));
       if (view.on) track = { show: true, x: view.x, y: view.y, label: this.lock.name + "  " + dist };
-      else edge = { show: true, x: view.x, y: view.y };
       E.copy(this.lock.vel).multiplyScalar(dist / 900);
       D.copy(this.lock.pos).add(E);
       const pip = this.project(D);
       if (pip.on) lead = { show: true, x: pip.x, y: pip.y };
+    }
+    let nearest = null;
+    let nearestD = 1e9;
+    for (const ent of this.enemies) {
+      if (!ent.alive) continue;
+      const d = ent.pos.distanceTo(p.pos);
+      if (d < nearestD) {
+        nearestD = d;
+        nearest = ent;
+      }
+    }
+    if (nearest) {
+      const view = this.project(nearest.pos);
+      if (!view.on) {
+        edge = { show: true, x: view.x, y: view.y, ang: Math.atan2(view.y - this.h * 0.5, view.x - this.w * 0.5) + Math.PI / 2 };
+      }
     }
     const blips = [];
     for (const e of this.enemies) if (e.alive) blips.push({ x: e.pos.x - p.pos.x, z: e.pos.z - p.pos.z, k: "bandit" });
@@ -979,11 +1042,10 @@ export class Game {
     const geos = buildLancetGeos();
     this.lancetGeos = geos;
     const slots = [
-      [0, 200, -760],
-      [260, 240, -980],
-      [-220, 180, -1180],
-      [480, 260, -860],
-      [-40, 300, -1420],
+      [AIR_SPAWN.x + 40, AIR_SPAWN.y + 10, AIR_SPAWN.z - 420],
+      [AIR_SPAWN.x - 160, AIR_SPAWN.y - 8, AIR_SPAWN.z - 360],
+      [AIR_SPAWN.x + 180, AIR_SPAWN.y + 24, AIR_SPAWN.z - 520],
+      [AIR_SPAWN.x - 30, AIR_SPAWN.y + 30, AIR_SPAWN.z - 640],
     ];
     slots.forEach((slot, i) => {
       const mesh = new THREE.Group();
@@ -993,6 +1055,7 @@ export class Game {
       LOOK.position.copy(mesh.position);
       LOOK.up.set(0, 1, 0);
       LOOK.lookAt(AIR_SPAWN.x, AIR_SPAWN.y, AIR_SPAWN.z);
+      LOOK.rotateY(Math.PI);
       mesh.quaternion.copy(LOOK.quaternion);
       this.scene.add(mesh);
       const ent = {
@@ -1011,8 +1074,9 @@ export class Game {
         respawn: 0,
         ram: 0,
         speed: 120,
-        side: (i % 2 === 0 ? 1 : -1) * (150 + i * 20),
-        yOff: [-20, 30, 0, 40, -30][i],
+        side: i % 2 === 0 ? 1 : -1,
+        yOff: [-12, 16, 4, -8][i],
+        phase: "hunt",
         orbit: i * 1.2,
       };
       bodyAxes(ent.quat, A, B, C);
@@ -1054,12 +1118,19 @@ export class Game {
   }
 
   reviveEnemy(e, index = e.id) {
-    const ang = index * 1.35 + 0.4;
-    e.pos.set(COMBAT.x + Math.cos(ang) * 640, COMBAT.y + (index % 3) * 24, COMBAT.z + Math.sin(ang) * 640);
-    if (e.pos.distanceTo(this.player.pos) < 220) e.pos.x += 400;
+    const ang = index * 1.57 + this.time * 0.4;
+    const ring = 460 + (index % 3) * 110;
+    const floor = surfaceY(this.player.pos.x, this.player.pos.z);
+    e.pos.set(
+      this.player.pos.x + Math.cos(ang) * ring,
+      Math.max(floor + 90, this.player.pos.y + (index - 1.5) * 22),
+      this.player.pos.z + Math.sin(ang) * ring,
+    );
+    e.phase = "hunt";
     LOOK.position.copy(e.pos);
     LOOK.up.set(0, 1, 0);
     LOOK.lookAt(this.player.pos.x, this.player.pos.y, this.player.pos.z);
+    LOOK.rotateY(Math.PI);
     e.quat.copy(LOOK.quaternion);
     e.speed = 125;
     bodyAxes(e.quat, A, B, C);
@@ -1310,51 +1381,74 @@ function steerEnemy(e, player, dt) {
   const dy = player.pos.y - e.pos.y;
   const dz = player.pos.z - e.pos.z;
   const dist = Math.hypot(dx, dy, dz) || 1;
-  const engage = player.alive && dist < 2300;
+  if (dist > 1100) {
+    const ang = e.id * 1.7;
+    e.pos.x = player.pos.x + Math.cos(ang) * 680;
+    e.pos.z = player.pos.z + Math.sin(ang) * 680;
+    e.pos.y = Math.max(surfaceY(e.pos.x, e.pos.z) + 80, player.pos.y + 10);
+    e.phase = "hunt";
+  }
+  if (e.phase !== "pass" && dist < 160) e.phase = "pass";
+  if (e.phase === "pass" && dist > 420) e.phase = "hunt";
   let tx;
   let ty;
   let tz;
-  if (engage && dist < 150) {
-    tx = e.pos.x - (dx / dist) * 480;
-    tz = e.pos.z - (dz / dist) * 480;
-    ty = e.pos.y + 50;
-  } else if (engage) {
-    const side = e.side;
+  if (e.phase === "pass") {
     const flat = Math.hypot(dx, dz) || 1;
-    tx = player.pos.x + (-dz / flat) * side;
-    tz = player.pos.z + (dx / flat) * side;
-    ty = clamp(player.pos.y + e.yOff, 90, 520);
+    tx = player.pos.x + (dx / dist) * 180 + (-dz / flat) * e.side * 60;
+    tz = player.pos.z + (dz / dist) * 180 + (dx / flat) * e.side * 60;
+    ty = player.pos.y + 10;
   } else {
-    e.orbit += dt * 0.22 * Math.sign(e.side || 1);
-    tx = COMBAT.x + Math.cos(e.orbit) * 420;
-    tz = COMBAT.z + Math.sin(e.orbit) * 420;
-    ty = COMBAT.y;
+    tx = player.pos.x;
+    tz = player.pos.z;
+    ty = player.pos.y + e.yOff * 0.2;
   }
-  const floor = Math.max(surfaceY(e.pos.x, e.pos.z) + 40, 70);
-  ty = Math.max(ty, floor + 20);
+  const floor = Math.max(surfaceY(e.pos.x, e.pos.z) + 36, 48);
+  ty = Math.max(ty, floor + 16);
   LOOK.position.copy(e.pos);
   LOOK.up.set(0, 1, 0);
   LOOK.lookAt(tx, ty, tz);
-  e.quat.slerp(LOOK.quaternion, 1 - Math.exp(-1.7 * dt));
+  LOOK.rotateY(Math.PI);
+  e.quat.slerp(LOOK.quaternion, 1 - Math.exp(-4.4 * dt));
   bodyAxes(e.quat, A, B, C);
-  const want = engage ? (dist < 220 ? 112 : 148) : 124;
-  e.speed += (want - e.speed) * Math.min(1, dt * 0.8);
+  const want = dist > 500 ? 210 : dist < 180 ? 128 : 176;
+  e.speed += (want - e.speed) * Math.min(1, dt * 1.4);
   e.vel.copy(A).multiplyScalar(e.speed);
   e.pos.addScaledVector(e.vel, dt);
   if (e.pos.y < floor) {
     e.pos.y = floor;
     if (e.vel.y < 0) e.vel.y = 0;
   }
-  if (!(engage && e.cool <= 0 && dist < 820 && dist > 50)) return null;
-  D.copy(player.pos).addScaledVector(player.vel, dist / 1400).sub(e.pos);
+  if (!(e.cool <= 0 && dist < 720 && dist > 40)) return null;
+  D.copy(player.pos).addScaledVector(player.vel, dist / 1100).sub(e.pos);
   D.normalize();
-  if (A.dot(D) < 0.992) return null;
-  e.cool = 0.48;
-  D.x += (Math.random() - 0.5) * 0.035;
-  D.y += (Math.random() - 0.5) * 0.03;
-  D.z += (Math.random() - 0.5) * 0.035;
+  if (A.dot(D) < 0.98) return null;
+  e.cool = 0.42;
+  D.x += (Math.random() - 0.5) * 0.03;
+  D.y += (Math.random() - 0.5) * 0.025;
+  D.z += (Math.random() - 0.5) * 0.03;
   const origin = E.copy(e.pos).addScaledVector(A, 8);
   return { origin, dir: D.clone() };
+}
+
+function makeStreaks() {
+  const n = 28;
+  const pos = new Float32Array(n * 2 * 3);
+  for (let i = 0; i < n; i++) {
+    const ang = i * 0.7;
+    const rad = 0.4 + (i % 5) * 0.18;
+    const x = Math.cos(ang) * rad;
+    const y = Math.sin(ang) * rad * 0.5 - 0.08;
+    const z = -3 - (i % 7) * 0.8;
+    pos.set([x, y, z, x, y, z - 0.65], i * 6);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.LineBasicMaterial({ color: PALETTE.ink, transparent: true, opacity: 0 });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.visible = false;
+  return lines;
 }
 
 function painted(sx, sy, sz, color, material) {

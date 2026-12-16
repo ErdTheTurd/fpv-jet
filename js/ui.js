@@ -128,6 +128,10 @@ export function createUI(onAction) {
     place("#trackbox", h.track);
     place("#lead", h.lead);
     place("#edge", h.edge);
+    if (h.edge && h.edge.show) {
+      document.querySelector("#edge").style.transform =
+        "translate(-50%, -50%) rotate(" + h.edge.ang + "rad)";
+    }
     const track = document.querySelector("#trackbox");
     track.classList.toggle("on", !!h.locked);
     if (h.track && h.track.show) track.querySelector("span").textContent = h.track.label;
