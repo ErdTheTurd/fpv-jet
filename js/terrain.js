@@ -110,6 +110,13 @@ export function terrainHeight(x, z) {
   const depth = 15 + 12 * clamp01(-x / 900);
   h -= across * along * depth;
 
+  // Shore just south of the field, so the strip looks onto open water.
+  const south = clamp01((z - 690) / 150);
+  if (south > 0) {
+    const shelf = 3.2 + Math.sin(x * 0.007) * 1.3;
+    h = h * (1 - south) + shelf * south;
+  }
+
   h = flattenAirfield(h, x, z);
   return h;
 }
