@@ -2,7 +2,7 @@
 
 An original low-poly, first-person jet combat game that runs in the browser. Full 3D is the default look. Retro is the flat, dithered one. No textures and no build step.
 
-You design a pilot, then fly a kite-shaped fighter over a coast range. Take off from the strip or start in the air, shoot cannon and lock-on missiles at AI jets and ground pylons, and bring the airframe home after a crash.
+You design a pilot, then fly a kite-shaped fighter over a coast range. Take off from the strip or start in the air, and fight bandits in waves with cannon, lock-on missiles, and flares. A crash ends the run and shows the score.
 
 ## Run locally
 
@@ -40,6 +40,7 @@ Esc holds the sortie and lists the controls. M mutes the engine. V swaps the pic
 | C | Brake |
 | Space or left click | Cannon |
 | F or right click | Missile, after a lock |
+| X | Flares |
 | R | Reload |
 | Esc | Hold |
 | M | Mute |
@@ -71,9 +72,10 @@ There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow 
 
 - Title, seat builder with a rotating low-poly figure, then flight
 - Runway takeoff and air start
-- Cannon, lock-on missiles, AI lancet jets, and flak pylons
-- Damage, crashes, respawn, score, and a saved best
-- HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, health, lock box, radar
+- Cannon with a lead pipper, lock-on missiles, flares, and flak pylons
+- Bandits dogfight in waves. Clear a wave, breathe, then a harder one
+- Damage, a death screen with the score, restart, and a saved best
+- HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, flares, health, lock, radar
 
 ## Look previews
 
@@ -88,7 +90,7 @@ node preview/capture.mjs
 ## Known gaps
 
 - The flight model is arcade. There is no fuel system, flaps, or per-part damage.
-- Lancets strafe and fire cannon. Pylons lob slow flak. They do not launch missiles, and they do not fly in formation.
+- Bandits pursue, turn for the tail, and break when you sit on theirs. A few of them fire missiles. Flares spoil a missile that is already on you. Pylons still throw flak.
 - One repeating **3200 m × 3200 m** coast tile. The world wraps like *Asteroids*: leave one edge and you re-enter on the opposite side with no barrier and no edge warning. Terrain, props, and water are drawn on a 3×3 tile ring so the horizon stays continuous.
 - Sound is procedural WebAudio only.
 - The tower and the river bridge stop you. Most other scenery does not.

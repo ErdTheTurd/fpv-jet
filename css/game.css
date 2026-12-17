@@ -197,7 +197,7 @@ ul.controls b { color: var(--brass); font-weight: 700; }
   top: auto;
   width: auto;
   margin: 0;
-  max-height: 240px;
+  max-height: 340px;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -364,6 +364,12 @@ button.swatch[aria-pressed="true"] {
 }
 
 #scoreblock b { display: block; font-size: 1.8rem; line-height: 0.85; }
+#hud-wave, #hud-best {
+  display: block;
+  color: var(--brass);
+  font-size: 0.95rem;
+  letter-spacing: 0.14em;
+}
 
 #cross {
   position: absolute;
@@ -416,6 +422,18 @@ button.swatch[aria-pressed="true"] {
 
 #locktext.on { color: var(--signal); }
 
+#warn {
+  position: absolute;
+  left: 50%;
+  top: 92px;
+  transform: translateX(-50%);
+  background: var(--signal);
+  color: var(--field);
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  padding: 6px 14px;
+}
+
 #trackbox {
   position: absolute;
   width: 64px;
@@ -451,9 +469,10 @@ button.swatch[aria-pressed="true"] {
 
 #lead {
   position: absolute;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--ink);
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--brass);
+  background: transparent;
   transform: translate(-50%, -50%);
 }
 
@@ -465,7 +484,6 @@ button.swatch[aria-pressed="true"] {
   border-right: 7px solid transparent;
   border-bottom: 14px solid var(--brass);
   transform: translate(-50%, -50%);
-  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.45));
 }
 
 #tele {
@@ -549,6 +567,16 @@ button.swatch[aria-pressed="true"] {
   display: block;
 }
 #pips b.on { background: var(--brass); }
+#flares { font-size: 1.15rem; letter-spacing: 0.12em; }
+#flares.dry { color: var(--signal); }
+#dmg {
+  margin-top: 4px;
+  color: var(--signal);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  min-height: 0;
+}
+#dmg:empty { display: none; }
 
 #hp {
   width: 168px;
@@ -603,7 +631,7 @@ button.swatch[aria-pressed="true"] {
   width: min(460px, calc(100% - 48px));
   margin: 24px;
   border-left: 8px solid var(--signal);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 #death h2 { font-size: 4rem; margin: 4px 0 8px; }

@@ -19,9 +19,10 @@ const _f = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _r = new THREE.Vector3();
 
-export const MAG = 36;
-export const RESERVE = 180;
+export const MAG = 40;
+export const RESERVE = 200;
 export const MISSILES = 4;
+export const FLARES = 8;
 
 export function createPlayer() {
   return {
@@ -41,6 +42,8 @@ export function createPlayer() {
     reload: 0,
     missiles: MISSILES,
     missileTimer: 0,
+    flares: FLARES,
+    flareCd: 0,
     fireCd: 0,
   };
 }
@@ -52,6 +55,8 @@ export function refill(p, invuln) {
   p.reload = 0;
   p.missiles = MISSILES;
   p.missileTimer = 0;
+  p.flares = FLARES;
+  p.flareCd = 0;
   p.fireCd = 0;
   p.boostTank = 1;
   p.invuln = invuln;

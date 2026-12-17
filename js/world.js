@@ -13,7 +13,6 @@ import {
   WORLD_D,
   WORLD_W,
   bridgeSpec,
-  hash2,
   onRunway,
   shoreX,
   terrainHeight,
@@ -52,10 +51,7 @@ function buildWorldTile(mats) {
 
   const water = buildWater(mats.water);
   root.add(water.mesh);
-
-  const clouds = buildClouds(mats.cloud);
-  root.add(clouds);
-  return { root, water, clouds, windsock };
+  return { root, water, windsock };
 }
 
 export function buildWorld(mats) {
@@ -74,7 +70,6 @@ export function buildWorld(mats) {
   return {
     root,
     water: template.water,
-    clouds: template.clouds,
     windsock: template.windsock,
     tiles: tileInstances,
     tileSize: [WORLD_W, WORLD_D],
@@ -175,9 +170,14 @@ function addBridge(p) {
   put(p, b.x, deck, b.z, b.halfWide * 2, b.thick, b.halfAcross * 2, PALETTE.slate);
   put(p, b.x - b.halfWide, deck + 0.7, b.z, 0.25, 0.7, b.halfAcross * 2, PALETTE.hullDeep);
   put(p, b.x + b.halfWide, deck + 0.7, b.z, 0.25, 0.7, b.halfAcross * 2, PALETTE.hullDeep);
-  for (const side of [-1, 1]) {
-    put(p, b.x, deck - 3.2, b.z + side * 40, 1.4, 6, 1.4, PALETTE.rockDark);
-  }
+  const plant = (z, sx, sz) => {
+    const ground = Math.max(terrainHeight(b.x, z), WATER);
+    const top = deck - b.thick * 0.5;
+    const h = Math.max(1.2, top - ground);
+    put(p, b.x, ground + h * 0.5, z, sx, h, sz, PALETTE.rockDark);
+  };
+  for (const side of [-1, 1]) plant(b.z + side * 40, 1.6, 1.6);
+  for (const side of [-1, 1]) plant(b.z + side * (b.halfAcross - 3), b.halfWide * 2, 6);
   put(p, b.x, deck + 1.3, b.z, 0.4, 0.35, 8, PALETTE.brass);
 }
 
@@ -212,7 +212,7 @@ function addScatter(p) {
   ];
   for (const [x, z] of rocks) {
     const h = terrainHeight(x, z);
-    put(p, x, h + 1.1, z, 2.4, 1.6, 1.8, PALETTE.rock, 0.2, 0.4, 0.1);
+    put(p, x, h + 0.8, z, 2.4, 1.6, 1.8, PALETTE.rock, 0.15, 0.4, 0.08);
   }
 }
 
@@ -270,30 +270,6 @@ function buildWater(material) {
   };
 }
 
-function buildClouds(material) {
-  const p = new Painter();
-  for (let i = 0; i < 8; i++) {
-    const x = (hash2(i, 3) - 0.5) * 3400;
-    const z = (hash2(3, i) - 0.5) * 3400;
-    const y = 380 + hash2(i, 8) * 160;
-    const blobs = 3 + (i % 3);
-    for (let k = 0; k < blobs; k++) {
-      const ox = (hash2(i + k, k) - 0.5) * 36;
-      const oz = (hash2(k, i + 2) - 0.5) * 22;
-      const oy = (hash2(k + 5, i) - 0.5) * 8;
-      const rx = 10 + hash2(k, i + 9) * 16;
-      const rz = rx * (0.55 + hash2(i, k) * 0.35);
-      const ry = 3.2 + (k % 2) * 1.4;
-      p.loft([
-        { x: x + ox, y: y + oy, z: z + oz - rz, rx: rx * 0.35, ry: ry * 0.4 },
-        { x: x + ox, y: y + oy + ry * 0.3, z: z + oz, rx, ry },
-        { x: x + ox, y: y + oy, z: z + oz + rz * 0.8, rx: rx * 0.3, ry: ry * 0.35 },
-      ], 7, k % 2 ? PALETTE.cloud : PALETTE.cloudDeep, true, "z");
-    }
-  }
-  return solid(p.geometry(), material, "cloud");
-}
-
 export function buildHangar(mats) {
   const group = new THREE.Group();
   const p = new Painter();
@@ -325,8 +301,6 @@ export function updateWorld(world, time, x, z) {
     }
   }
   world.water.update(time, x, z);
-  world.clouds.position.x = Math.sin(time * 0.05) * 36;
-  world.clouds.position.z = Math.cos(time * 0.04) * 24;
   const wag = world.windsock.userData.wag;
   if (wag) wag.rotation.y = Math.sin(time * 0.9) * 0.35 + 0.2;
 }
