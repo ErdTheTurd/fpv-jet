@@ -100,7 +100,7 @@ export function clearHex(id, mode) {
 
 export function createFog(id) {
   if (id === "retro") return null;
-  return new THREE.Fog(0xb8c0c8, 280, 4200);
+  return new THREE.Fog(0xb8c0c8, 360, 6400);
 }
 
 export function applyRenderer(renderer, id, opts = {}) {

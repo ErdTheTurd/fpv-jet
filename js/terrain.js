@@ -7,36 +7,109 @@ export const WATER = 14;
 export const AIR_H = 22;
 export const GEAR = 0.96;
 
-export const AIRFIELD = { x: 0, z: 140, halfW: 190, halfL: 520 };
-export const RUNWAY = { x: 0, z: 140, halfW: 16, halfL: 250 };
+// Eight strips spread along the coast. Heading 0 runs the pavement along Z.
+export const STRIPS = [
+  { id: "HOME", x: 40, z: 180, heading: 0, halfW: 18, halfL: 280 },
+  { id: "NORTH", x: 2500, z: 4600, heading: -0.35, halfW: 16, halfL: 250 },
+  { id: "CAPE", x: 2400, z: -2800, heading: 0.2, halfW: 16, halfL: 250 },
+  { id: "RIDGE", x: 5400, z: 900, heading: 1.15, halfW: 16, halfL: 240 },
+  { id: "BAY", x: 4100, z: -6400, heading: 0.45, halfW: 16, halfL: 250 },
+  { id: "WEST", x: 200, z: -5600, heading: 0.85, halfW: 16, halfL: 240 },
+  { id: "DUNE", x: 6900, z: 3800, heading: -0.15, halfW: 16, halfL: 250 },
+  { id: "SOUTH", x: 3100, z: 8200, heading: 0.65, halfW: 16, halfL: 240 },
+];
 
-export const SPAWN = { x: 0, z: 355 };
-export const AIR_SPAWN = { x: 180, y: 190, z: -280 };
-export const COMBAT = { x: 220, y: 200, z: -420 };
-export const TOWER = { x: 42, z: 250, r: 3.1, h: 34 };
+export const AIRFIELD = { x: STRIPS[0].x, z: STRIPS[0].z, halfW: 190, halfL: 520 };
+export const RUNWAY = { x: STRIPS[0].x, z: STRIPS[0].z, halfW: STRIPS[0].halfW, halfL: STRIPS[0].halfL };
 
-export const TOWN = { x: 640, z: 70 };
-export const CANYON = { x: 1040, z: -880 };
-export const ANVIL = { x: 1560, z: -240 };
-export const HARBOR = { x: -390, z: 220 };
+export const SPAWN = { x: 40, z: 400 };
+export const AIR_SPAWN = { x: 260, y: 190, z: -240 };
+export const COMBAT = { x: 320, y: 200, z: -480 };
+export const TOWER = { x: 110, z: 250, r: 3.1, h: 34 };
+
+export const TOWNS = [
+  { x: 980, z: 60 },
+  { x: 3600, z: 2400 },
+  { x: 2200, z: -4700 },
+  { x: 6100, z: -1800 },
+];
+export const TOWN = TOWNS[0];
+export const HARBORS = [
+  { x: -700, z: 420 },
+  { x: 900, z: -3900 },
+  { x: 4800, z: 2100 },
+];
+export const HARBOR = HARBORS[0];
+export const PEAKS = [
+  { x: 2100, z: -900, rx: 220, rz: 160, h: 230 },
+  { x: 4700, z: -4200, rx: 260, rz: 180, h: 280 },
+  { x: 1500, z: 6400, rx: 200, rz: 150, h: 190 },
+  { x: 7200, z: 900, rx: 180, rz: 140, h: 160 },
+];
+export const CANYON = { x: 3200, z: -2100 };
+export const ANVIL = PEAKS[0];
 
 export const PYLONS = [
-  { x: 660, z: 40 },
-  { x: 980, z: -420 },
-  { x: 1500, z: -220 },
-  { x: 260, z: -980 },
-  { x: -180, z: 80 },
+  { x: 760, z: -80 },
+  { x: 1400, z: -900 },
+  { x: 2900, z: 1400 },
+  { x: 3600, z: -900 },
+  { x: 5200, z: -300 },
+  { x: 1800, z: 3000 },
+  { x: 800, z: -3200 },
+  { x: 4500, z: 5200 },
+];
+
+export const BRIDGES = [
+  { x: 620, z: -420, deck: 36, halfAcross: 70, halfWide: 6, thick: 1.2 },
+  { x: 2500, z: 2100, deck: 42, halfAcross: 64, halfWide: 6, thick: 1.2 },
 ];
 
 export function bridgeSpec() {
-  return { x: 420, z: -260, deck: 36, halfAcross: 80, halfWide: 6, thick: 1.2 };
+  return BRIDGES[0];
 }
 
 export function shoreX(z) {
   const wz = wrapAxis(z, WORLD_D);
-  return -520
-    + Math.sin(wz * 0.00105) * 150
-    + Math.sin(wz * 0.00041 + 0.8) * 70;
+  return -1100
+    + Math.sin(wz * 0.00026) * 2100
+    + Math.sin(wz * 0.00009 + 0.6) * 980;
+}
+
+function localStrip(strip, x, z) {
+  const dx = deltaWrap(strip.x, x, WORLD_W);
+  const dz = deltaWrap(strip.z, z, WORLD_D);
+  const c = Math.cos(strip.heading);
+  const s = Math.sin(strip.heading);
+  return {
+    lx: dx * c + dz * s,
+    lz: -dx * s + dz * c,
+  };
+}
+
+export function stripAt(x, z, tight) {
+  for (const strip of STRIPS) {
+    const { lx, lz } = localStrip(strip, x, z);
+    const extraW = tight ? 0 : 70;
+    const extraL = tight ? 0 : 50;
+    if (Math.abs(lx) <= strip.halfW + extraW && Math.abs(lz) <= strip.halfL + extraL) return strip;
+  }
+  return null;
+}
+
+export function nearestStrip(x, z) {
+  let best = STRIPS[0];
+  let bestD = Infinity;
+  for (const strip of STRIPS) {
+    const dx = deltaWrap(strip.x, x, WORLD_W);
+    const dz = deltaWrap(strip.z, z, WORLD_D);
+    const d = Math.hypot(dx, dz);
+    if (d < bestD) {
+      best = strip;
+      bestD = d;
+    }
+  }
+  return { strip: best, dist: bestD };
 }
 
 export function hash2(ix, iz) {
@@ -67,29 +140,44 @@ function tGaussZ(z, cz, sigma) {
   return Math.exp(-(dz * dz) / (2 * sigma * sigma));
 }
 
-export function onAirfield(x, z) {
-  const dx = Math.abs(deltaWrap(AIRFIELD.x, x, WORLD_W));
-  const dz = Math.abs(deltaWrap(AIRFIELD.z, z, WORLD_D));
-  return dx <= AIRFIELD.halfW && dz <= AIRFIELD.halfL;
-}
-
 export function onRunway(x, z) {
-  const dx = Math.abs(deltaWrap(RUNWAY.x, x, WORLD_W));
-  const dz = Math.abs(deltaWrap(RUNWAY.z, z, WORLD_D));
-  return dx <= RUNWAY.halfW && dz <= RUNWAY.halfL;
+  return stripAt(x, z, true);
 }
 
-function flattenAirfield(h, x, z) {
-  const dx = Math.abs(deltaWrap(AIRFIELD.x, x, WORLD_W));
-  const dz = Math.abs(deltaWrap(AIRFIELD.z, z, WORLD_D));
-  const fw = 150;
-  const fl = 170;
-  if (dx > AIRFIELD.halfW + fw || dz > AIRFIELD.halfL + fl) return h;
-  const kx = dx <= AIRFIELD.halfW ? 1 : 1 - (dx - AIRFIELD.halfW) / fw;
-  const kz = dz <= AIRFIELD.halfL ? 1 : 1 - (dz - AIRFIELD.halfL) / fl;
-  const k = clamp01(Math.min(kx, kz));
-  const s = k * k * (3 - 2 * k);
-  return h * (1 - s) + AIR_H * s;
+export function onPad(x, z) {
+  return stripAt(x, z, false);
+}
+
+export function onAirfield(x, z) {
+  return !!onPad(x, z);
+}
+
+function hill(x, z, scale) {
+  const ix = Math.floor(x / scale);
+  const iz = Math.floor(z / scale);
+  const fx = x / scale - ix;
+  const fz = z / scale - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const n = (a, b) => hash2(a, b) * 2 - 1;
+  const ab = n(ix, iz) + (n(ix + 1, iz) - n(ix, iz)) * sx;
+  const cd = n(ix, iz + 1) + (n(ix + 1, iz + 1) - n(ix, iz + 1)) * sx;
+  return ab + (cd - ab) * sz;
+}
+
+function flattenStrips(h, x, z) {
+  let out = h;
+  for (const strip of STRIPS) {
+    const { lx, lz } = localStrip(strip, x, z);
+    const fw = 90;
+    const fl = 70;
+    if (Math.abs(lx) > strip.halfW + fw || Math.abs(lz) > strip.halfL + fl) continue;
+    const kx = Math.abs(lx) <= strip.halfW ? 1 : 1 - (Math.abs(lx) - strip.halfW) / fw;
+    const kz = Math.abs(lz) <= strip.halfL ? 1 : 1 - (Math.abs(lz) - strip.halfL) / fl;
+    const s = smooth01(Math.min(kx, kz));
+    out = out * (1 - s) + AIR_H * s;
+  }
+  return out;
 }
 
 export function terrainHeight(x, z) {
@@ -97,29 +185,28 @@ export function terrainHeight(x, z) {
   const wz = wrapAxis(z, WORLD_D);
   const shore = shoreX(wz);
   const inland = wx - shore;
-  let h = inland < 0 ? 2.4 + inland * 0.015 : 8 + smooth01(Math.min(1, inland / 220)) * 18;
+  let h = inland < 0 ? 2.2 + Math.max(-40, inland) * 0.012 : 7 + smooth01(Math.min(1, inland / 340)) * 20;
 
-  h += tBlob(wx, wz, -300, 200, 180, 140) * 10 * (inland > -40 ? 1 : 0);
+  if (inland > -30) {
+    const big = hill(wx, wz, 520) * 0.5 + 0.5;
+    const small = hill(wx + 90, wz - 40, 210) * 0.5 + 0.5;
+    const coastFade = smooth01(clamp01((inland + 10) / 240));
+    h += (big * 38 + small * 14) * coastFade;
+  }
 
-  const valley = tGaussZ(wz, -260, 78);
-  const valleyOn = smooth01(clamp01((wx + 200) / 180)) * smooth01(clamp01((1280 - wx) / 220));
-  h -= valley * valleyOn * 16;
+  for (const peak of PEAKS) {
+    h += smooth01(Math.min(1, tBlob(wx, wz, peak.x, peak.z, peak.rx, peak.rz) * 1.25)) * peak.h;
+  }
 
-  const inSlot = smooth01(clamp01((-wz - 280) / 220)) * smooth01(clamp01((1680 + wz) / 260));
-  const floor = tGaussX(wx, CANYON.x, 70);
-  h = h * (1 - floor * inSlot * 0.92) + 14 * floor * inSlot * 0.92;
-  h += tGaussX(wx, CANYON.x - 150, 55) * inSlot * 120;
-  h += tGaussX(wx, CANYON.x + 160, 64) * inSlot * 150;
+  const slot = tGaussZ(wz, CANYON.z, 90) * tGaussX(wx, CANYON.x, 420);
+  h = h * (1 - slot * 0.72) + 16 * slot * 0.72;
+  h += tGaussX(wx, CANYON.x - 180, 70) * tGaussZ(wz, CANYON.z, 220) * 90;
+  h += tGaussX(wx, CANYON.x + 200, 80) * tGaussZ(wz, CANYON.z, 240) * 110;
 
-  h += smooth01(Math.min(1, tBlob(wx, wz, ANVIL.x, ANVIL.z, 200, 150) * 1.35)) * 210;
+  const ridge = tGaussZ(wz, 5100, 220) * smooth01(clamp01((wx - 800) / 600));
+  h += ridge * 140;
 
-  const ridge = tGaussZ(wz, -1480, 160);
-  const ridgeOn = smooth01(clamp01((wx + 80) / 300)) * smooth01(clamp01((1900 - wx) / 300));
-  h += ridge * ridgeOn * 170;
-
-  h += tBlob(wx, wz, -980, 40, 90, 70) * 42;
-
-  h = flattenAirfield(h, wx, wz);
+  h = flattenStrips(h, wx, wz);
   return h;
 }
 
@@ -133,15 +220,18 @@ export function overSea(x, z) {
 }
 
 export function terrainTint(x, z, h) {
-  if (onAirfield(x, z)) return PALETTE.sand;
+  if (onPad(x, z)) return PALETTE.sand;
+  if (onRunway(x, z)) return PALETTE.slate;
   if (h < WATER + 0.35) return PALETTE.waterDeep;
   if (h < WATER + 2.4) return PALETTE.sand;
-  if (Math.abs(deltaWrap(CANYON.x, x, WORLD_W)) < 80 && wrapAxis(z, WORLD_D) < -300 && wrapAxis(z, WORLD_D) > -1600 && h < 40) {
+  if (Math.abs(deltaWrap(CANYON.x, x, WORLD_W)) < 120 && Math.abs(deltaWrap(CANYON.z, z, WORLD_D)) < 500 && h < 48) {
     return PALETTE.rockDark;
   }
   if (h > 200) return PALETTE.rock;
   if (h > 120) return PALETTE.rockDark;
-  if (Math.hypot(deltaWrap(TOWN.x, x, WORLD_W), deltaWrap(TOWN.z, z, WORLD_D)) < 140) return PALETTE.sandDeep;
+  for (const town of TOWNS) {
+    if (Math.hypot(deltaWrap(town.x, x, WORLD_W), deltaWrap(town.z, z, WORLD_D)) < 150) return PALETTE.sandDeep;
+  }
   if (h < 36) return PALETTE.scrub;
   return PALETTE.scrubDeep;
 }

@@ -2,7 +2,7 @@
 // stick: bank to turn, pitch onto a lead point, then throttle, boost, and brake.
 import * as THREE from "../vendor/three/three.module.min.js";
 import { bankAngle, bodyAxes } from "./flight.js";
-import { surfaceY } from "./terrain.js";
+import { AIR_H, surfaceY } from "./terrain.js";
 import { clamp } from "./util.js";
 import { deltaWrap, WORLD_D, WORLD_W } from "./wrap.js";
 
@@ -12,6 +12,8 @@ const R = new THREE.Vector3();
 const AIM = new THREE.Vector3();
 const NOSE = new THREE.Vector3();
 const GUN_SPEED = 880;
+const STRIP_POS = new THREE.Vector3();
+const STRIP_VEL = new THREE.Vector3();
 
 function rel(out, from, to) {
   out.x = deltaWrap(from.x, to.x, WORLD_W);
@@ -119,7 +121,15 @@ export function steerAutodrive(game, input, dt) {
   const danger = terrainDanger(p);
   if ((game.autoHold || 0) > 0) game.autoHold -= dt;
   const prev = game.autoTarget;
-  const target = pickTarget(game);
+  let target = null;
+  if (game.divertStrip) {
+    const s = game.divertStrip;
+    const dx = deltaWrap(p.pos.x, s.x, WORLD_W);
+    const dz = deltaWrap(p.pos.z, s.z, WORLD_D);
+    const far = Math.hypot(dx, dz) > 700;
+    STRIP_POS.set(s.x, AIR_H + (far ? 70 : 18), s.z);
+    target = { alive: true, kind: "strip", pos: STRIP_POS, vel: STRIP_VEL, id: -1, hp: 1, maxHp: 1 };
+  } else target = pickTarget(game);
   if (target !== prev) game.autoHold = 2;
   game.autoTarget = target;
 
@@ -208,7 +218,7 @@ export function steerAutodrive(game, input, dt) {
 export function autodriveGun(game) {
   const e = game.autoTarget;
   const p = game.player;
-  if (!e || !e.alive || !p.alive || !p.airborne) return false;
+  if (!e || e.kind === "strip" || !e.alive || !p.alive || !p.airborne) return false;
   const dist = leadOffset(p.pos, p.vel, e.pos, e.vel);
   if (dist < 24 || dist > 820) return false;
   if (AIM.lengthSq() < 1e-8) return false;
