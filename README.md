@@ -45,9 +45,12 @@ Create or join a four-letter room from the title plate. A link with `?room=CODE`
 | Shift | Boost |
 | C | Brake |
 | G | Landing gear |
+| T or middle click | Designate target |
+| N | Heat / radar missile |
+| X | Flares (heat missiles) |
+| Z | Chaff (radar missiles) |
 | Space or left click | Cannon |
 | F or right click | Missile, after a lock |
-| X | Flares |
 | R | Reload |
 | Esc | Hold |
 | M | Mute |
@@ -99,7 +102,7 @@ node preview/capture.mjs
 
 ## Known gaps
 
-- The flight model is arcade. Fuel drains with throttle and boost. An empty tank is a glide, not a kill. There are no flaps and no per-part damage.
+- The flight model is arcade. Fuel drains with throttle and boost. An empty tank is a glide, not a kill. `N` swaps heat and radar missiles. Flares spoof heat. Chaff spoofs radar. There are no flaps and no per-part damage.
 - A gentle touchdown on a runway with the gear down is a landing. Stop on the pavement and the jet is repaired, refueled, and rearmed. A hard hit, gear up, or a touchdown off the pavement is still a crash. Bandits can shoot you on the ground.
 - The coast is a wrapping **19,200 m × 19,200 m** torus. Leave one side and you come back on the other. Eight strips are spread along it. The ground you see is a patch that follows the jet, so the draw stays small.
 - Sound is procedural WebAudio only.

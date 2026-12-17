@@ -138,6 +138,51 @@ export class AudioBus {
     this.blip(1560, 0.07, "square", 0.028);
   }
 
+  // Original radar-warning tone. level 1 is a slow two-note warble (being painted).
+  // level 2 is a faster broken siren (locked, or a missile on the way).
+  rwr(level) {
+    this.ensure();
+    if (!this.started) return;
+    const ctx = this.ctx;
+    if (!this.rwrGain) {
+      this.rwrGain = ctx.createGain();
+      this.rwrGain.gain.value = 0;
+      this.rwrGain.connect(this.master);
+      this.rwrA = ctx.createOscillator();
+      this.rwrB = ctx.createOscillator();
+      this.rwrA.type = "square";
+      this.rwrB.type = "triangle";
+      this.rwrA.frequency.value = 480;
+      this.rwrB.frequency.value = 710;
+      this.rwrA.connect(this.rwrGain);
+      this.rwrB.connect(this.rwrGain);
+      this.rwrA.start();
+      this.rwrB.start();
+    }
+    const now = ctx.currentTime;
+    if (level <= 0 || this.muted) {
+      this.rwrGain.gain.setTargetAtTime(0, now, 0.05);
+      return;
+    }
+    if (level === 1) {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 7.2);
+      const wob = 430 + Math.sin(now * 2.3) * 70 + pulse * 150;
+      this.rwrA.frequency.setTargetAtTime(wob, now, 0.04);
+      this.rwrB.frequency.setTargetAtTime(wob * 1.41, now, 0.05);
+      this.rwrGain.gain.setTargetAtTime(0.01 + pulse * 0.022, now, 0.03);
+    } else {
+      const step = Math.floor(now * 8.5) % 2;
+      this.rwrA.frequency.setTargetAtTime(step ? 390 : 820, now, 0.012);
+      this.rwrB.frequency.setTargetAtTime(step ? 910 : 470, now, 0.012);
+      this.rwrGain.gain.setTargetAtTime(0.042, now, 0.02);
+    }
+  }
+
+  chaff() {
+    this.noiseHit(0.16, 900, 0.04);
+    this.blip(210, 0.05, "square", 0.016);
+  }
+
   flare() {
     this.noiseHit(0.1, 1600, 0.045);
     this.blip(380, 0.06, "square", 0.02);

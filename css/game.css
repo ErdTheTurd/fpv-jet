@@ -434,11 +434,23 @@ button.swatch[aria-pressed="true"] {
   padding: 6px 14px;
 }
 
+#warn.paint { background: var(--brass); color: var(--field); }
+
+#rwr-edge {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 16px solid var(--signal);
+}
+
 #trackbox {
   position: absolute;
   width: 64px;
   height: 64px;
   transform: translate(-50%, -50%);
+  pointer-events: auto;
 }
 
 #trackbox i {

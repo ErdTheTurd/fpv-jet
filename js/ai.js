@@ -88,6 +88,10 @@ export function placeBandit(e, player, index, count) {
   e.mslT = 0;
   e.mslCool = 1.6 + index * 0.85;
   e.missiles = 2;
+  e.flares = 4;
+  e.chaff = 4;
+  e.flareT = 0;
+  e.chaffT = 0;
   e.ram = 0;
 }
 
@@ -239,6 +243,7 @@ export function stepBandit(e, player, dt) {
       missile = {
         origin: e.pos.clone().addScaledVector(NOSE, 7.5),
         dir: NOSE.clone(),
+        seek: e.id % 2 === 0 ? "radar" : "ir",
       };
     }
   } else {

@@ -24,6 +24,7 @@ export const MAG = 40;
 export const RESERVE = 200;
 export const MISSILES = 4;
 export const FLARES = 8;
+export const CHAFF = 8;
 
 export function createPlayer() {
   return {
@@ -44,7 +45,11 @@ export function createPlayer() {
     missiles: MISSILES,
     missileTimer: 0,
     flares: FLARES,
+    chaff: CHAFF,
     flareCd: 0,
+    chaffCd: 0,
+    flareT: 0,
+    chaffT: 0,
     fireCd: 0,
     fuel: 1,
     gearDown: true,
@@ -59,7 +64,11 @@ export function refill(p, invuln) {
   p.missiles = MISSILES;
   p.missileTimer = 0;
   p.flares = FLARES;
+  p.chaff = CHAFF;
   p.flareCd = 0;
+  p.chaffCd = 0;
+  p.flareT = 0;
+  p.chaffT = 0;
   p.fireCd = 0;
   p.boostTank = 1;
   p.fuel = 1;

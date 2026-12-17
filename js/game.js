@@ -3,7 +3,7 @@ import { AudioBus } from "./audio.js";
 import { Painter, BOX, compose } from "./geom.js";
 import { BANDIT_NAMES, placeBandit, separate, skillFor, stepBandit, waveCount } from "./ai.js";
 import { autodriveGun, steerAutodrive } from "./autodrive.js";
-import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, FLARES, MAG, MISSILES, RESERVE } from "./flight.js";
+import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, CHAFF, FLARES, MAG, MISSILES, RESERVE } from "./flight.js";
 import { buildLancetGeos, buildPylon, buildRig, kiteMeshes, EYE } from "./jets.js";
 import { PALETTE } from "./palette.js";
 import {
@@ -105,6 +105,14 @@ export class Game {
     this.wasLocked = false;
     this.lock = null;
     this.lockT = 0;
+    this.designated = null;
+    this.seeker = "ir";
+    this.rwr = 0;
+    this.threat = null;
+    this.paintStage = "";
+    this.paintAge = 1;
+    this.paintedBy = "";
+    this.lockSendT = 0;
     this.lockBeep = 0;
     this.hadLock = false;
     this.toast = "";
@@ -301,7 +309,21 @@ export class Game {
       }
       if (e.button === 0) this.firing = true;
       if (e.button === 2) this.tryMissile();
+      if (e.button === 1) {
+        e.preventDefault();
+        this.designateAt(e.clientX, e.clientY);
+      }
     });
+    const trackbox = document.querySelector("#trackbox");
+    if (trackbox) {
+      trackbox.addEventListener("pointerdown", (e) => {
+        if (this.mode !== "play") return;
+        e.preventDefault();
+        e.stopPropagation();
+        const tgt = this.designated && this.designated.alive ? this.designated : this.gunTarget;
+        if (tgt) this.designate(tgt);
+      });
+    }
     window.addEventListener("pointerdown", (e) => {
       if (this.mode !== "creator") return;
       if (e.target.closest && e.target.closest("button, input, .plate, a")) return;
@@ -436,6 +458,9 @@ export class Game {
     p.reload = 0;
     p.missiles = MISSILES;
     p.flares = FLARES;
+    p.chaff = CHAFF;
+    p.flareT = 0;
+    p.chaffT = 0;
     p.boostTank = 1;
     p.fuel = 1;
     this.hurt = 0;
@@ -468,7 +493,7 @@ export class Game {
       if (e.code === "Enter" || e.code === "Space") this.startSortie("air");
       return;
     }
-    if (down && e.repeat && (e.code === "KeyF" || e.code === "KeyX" || e.code === "KeyR" || e.code === "KeyM")) return;
+    if (down && e.repeat && (e.code === "KeyF" || e.code === "KeyX" || e.code === "KeyZ" || e.code === "KeyR" || e.code === "KeyM" || e.code === "KeyT" || e.code === "KeyN")) return;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (!down) {
@@ -478,6 +503,9 @@ export class Game {
     if (e.code === "Space") this.firing = true;
     if (e.code === "KeyF") this.tryMissile();
     if (e.code === "KeyX") this.tryFlare();
+    if (e.code === "KeyZ") this.tryChaff();
+    if (e.code === "KeyT") this.cycleTarget();
+    if (e.code === "KeyN") this.toggleSeeker();
     if (e.code === "KeyR") this.requestReload();
     if (e.code === "KeyM") this.toggleMute();
     if (e.code === "KeyV" && !e.repeat) this.toggleLook();
@@ -817,6 +845,10 @@ export class Game {
     else if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
     else p.boostTank = Math.min(1, p.boostTank + dt * 0.16);
     if (p.flareCd > 0) p.flareCd -= dt;
+    if (p.chaffCd > 0) p.chaffCd -= dt;
+    if (p.flareT > 0) p.flareT -= dt;
+    if (p.chaffT > 0) p.chaffT -= dt;
+    this.paintAge += dt;
     if (p.invuln > 0) p.invuln -= dt;
     if (this.god) p.fuel = 1;
     else if (p.airborne || p.throttle > 0.05 || input.boosting) {
@@ -962,6 +994,7 @@ export class Game {
       turn: 3.1,
       accel: 160,
       cap: 340,
+      seek: this.seeker,
     });
     const tg = this.lock.kind === "pilot" ? this.lock.id : this.lock.kind === "jet" ? "ai:" + this.lock.id : null;
     this.announceShot(missile, tg);
@@ -985,17 +1018,95 @@ export class Game {
     if (this.online && this.room) this.room.send("flare", { id: this.selfId });
   }
 
+  tryChaff() {
+    if (this.mode !== "play" || !this.player.alive) return;
+    const p = this.player;
+    if (p.chaffCd > 0) return;
+    if (!this.god && p.chaff <= 0) {
+      this.say("CHF DRY");
+      this.audio.ui();
+      return;
+    }
+    if (!this.god) p.chaff -= 1;
+    p.chaffCd = 0.45;
+    p.chaffT = 2;
+    const spoofed = this.dropChaff();
+    this.audio.chaff();
+    if (spoofed) this.say("CHAFF");
+    if (this.online && this.room) this.room.send("chaff", { id: this.selfId });
+  }
+
+  toggleSeeker() {
+    this.seeker = this.seeker === "radar" ? "ir" : "radar";
+    this.say(this.seeker === "radar" ? "RADAR" : "HEAT");
+  }
+
+  designate(ent) {
+    if (!ent || !ent.alive) return;
+    if (this.designated !== ent) {
+      this.designated = ent;
+      this.lock = ent;
+      this.lockT = 0;
+      this.hadLock = false;
+    }
+    this.say("DESIG  " + (ent.name || "TGT"));
+  }
+
+  designateAt(x, y) {
+    let best = null;
+    let bestD = 78;
+    const list = [...this.enemies];
+    if (this.online) list.push(...this.remotes.values());
+    for (const ent of list) {
+      if (!ent.alive) continue;
+      const view = this.project(ent.pos);
+      if (!view.on) continue;
+      const d = Math.hypot(view.x - x, view.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = ent;
+      }
+    }
+    if (best) this.designate(best);
+    else this.say("NO TGT");
+  }
+
+  cycleTarget() {
+    const list = [];
+    for (const ent of this.enemies) if (ent.alive) list.push(ent);
+    if (this.online) for (const ent of this.remotes.values()) if (ent.alive) list.push(ent);
+    if (!list.length) {
+      this.say("NO TGT");
+      return;
+    }
+    const p = this.player;
+    bodyAxes(p.quat, A, B, C);
+    const ang = (ent) => {
+      D.x = deltaWrap(p.pos.x, ent.pos.x, WORLD_W);
+      D.y = ent.pos.y - p.pos.y;
+      D.z = deltaWrap(p.pos.z, ent.pos.z, WORLD_D);
+      const len = D.length() || 1;
+      D.multiplyScalar(1 / len);
+      return Math.acos(clamp(A.dot(D), -1, 1));
+    };
+    list.sort((a, b) => ang(a) - ang(b));
+    let idx = this.designated ? list.indexOf(this.designated) : -1;
+    idx = (idx + 1) % list.length;
+    this.designate(list[idx]);
+  }
+
   autodriveOrdnance(dt) {
     const p = this.player;
     this.autoMslCd = Math.max(0, this.autoMslCd - dt);
-    let inbound = false;
+    let wantFlare = false;
+    let wantChaff = false;
     for (const pr of this.shots) {
-      if (pr.on && pr.kind === "missile" && pr.team === "enemy" && pr.target === p) {
-        inbound = true;
-        break;
-      }
+      if (!pr.on || pr.kind !== "missile" || pr.team === "player" || pr.target !== p) continue;
+      if (pr.seek === "radar") wantChaff = true;
+      else wantFlare = true;
     }
-    if (inbound && (this.god || p.flares > 0)) this.tryFlare();
+    if (wantFlare && (this.god || p.flares > 0)) this.tryFlare();
+    if (wantChaff && (this.god || p.chaff > 0)) this.tryChaff();
     if (this.autoMslCd > 0) return;
     const locked = this.lock && this.lock.alive && this.lock.kind === "jet" && this.lockT >= LOCK_TIME;
     if (!locked) return;
@@ -1032,8 +1143,18 @@ export class Game {
         best = ent;
       }
     };
-    for (const ent of this.enemies) consider(ent, 0.2, 1700, true);
-    if (this.online) for (const ent of this.remotes.values()) consider(ent, 0.2, 1700, true);
+    const pinned = this.designated && this.designated.alive ? this.designated : null;
+    if (!pinned) this.designated = null;
+    let inCone = false;
+    if (pinned) {
+      consider(pinned, 0.42, 1900, true);
+      inCone = best === pinned;
+      best = pinned;
+      gunBest = pinned;
+    } else {
+      for (const ent of this.enemies) consider(ent, 0.2, 1700, true);
+      if (this.online) for (const ent of this.remotes.values()) consider(ent, 0.2, 1700, true);
+    }
     if (!best) for (const ent of this.pylons) consider(ent, 0.24, 1400, false);
     if (!gunBest) {
       for (const ent of this.pylons) consider(ent, 0.24, 1400, true);
@@ -1042,12 +1163,13 @@ export class Game {
       this.lock = best;
       this.lockT = 0;
       this.hadLock = false;
-    } else if (best) this.lockT += dt;
+    } else if (best && (!pinned || inCone)) this.lockT += dt;
+    else if (pinned) this.lockT = Math.max(0, this.lockT - dt);
     this.gunTarget = (this.lock && this.lock.alive) ? this.lock : gunBest;
-    const locked = !!(this.lock && this.lockT >= LOCK_TIME);
+    const locked = !!(this.lock && this.lockT >= LOCK_TIME && (!pinned || inCone));
     if (locked && !this.hadLock) this.audio.locked();
     this.hadLock = locked;
-    if (this.lock && !locked) {
+    if (this.lock && !locked && (!pinned || inCone)) {
       this.lockBeep -= dt;
       if (this.lockBeep <= 0) {
         this.audio.lock();
@@ -1055,6 +1177,7 @@ export class Game {
         this.lockBeep = 0.24 - u * 0.15;
       }
     }
+    this.broadcastLock(locked, pinned && inCone);
   }
 
   stepEnemies(dt, think) {
@@ -1090,12 +1213,16 @@ export class Game {
               turn: 2.1,
               accel: 68,
               cap: 230,
+              seek: shot.missile.seek || "ir",
             });
           } else {
             e.missiles += 1;
             e.mslCool = 0.4;
           }
         }
+        if (e.flareT > 0) e.flareT -= dt;
+        if (e.chaffT > 0) e.chaffT -= dt;
+        this.banditCounter(e);
       } else {
         e.pos.addScaledVector(e.vel, dt);
       }
@@ -1190,6 +1317,16 @@ export class Game {
   updateProjectiles(dt) {
     for (const pr of this.shots) {
       if (!pr.on) continue;
+      if (pr.kind === "missile" && pr.target && pr.target.alive && !pr.spoofed) {
+        const ir = pr.seek !== "radar";
+        if (ir && pr.target.flareT > 0) {
+          pr.spoofed = true;
+          pr.target = this.nearestDecoy(pr.pos, true);
+        } else if (!ir && pr.target.chaffT > 0) {
+          pr.spoofed = true;
+          pr.target = this.nearestDecoy(pr.pos, false);
+        }
+      }
       if (pr.kind === "missile" && pr.target && pr.target.alive) {
         E.x = deltaWrap(pr.pos.x, pr.target.pos.x, WORLD_W);
         E.y = pr.target.pos.y - pr.pos.y;
@@ -1201,7 +1338,9 @@ export class Game {
         D.lerp(E, Math.min(1, (pr.turn || 2.7) * dt)).normalize();
         pr.speed = Math.min(pr.cap || 320, sp + (pr.accel || 150) * dt);
         pr.vel.copy(D).multiplyScalar(pr.speed);
-        if (pr.target.flare && dist3Wrap(pr.pos, pr.target.pos) < 12) {
+        const irHit = pr.seek !== "radar" && pr.target.flare;
+        const radarHit = pr.seek === "radar" && pr.target.chaff;
+        if ((irHit || radarHit) && dist3Wrap(pr.pos, pr.target.pos) < 16) {
           this.burst(pr.pos, 0.45);
           pr.on = false;
           pr.mesh.visible = false;
@@ -1485,6 +1624,13 @@ export class Game {
         edge = { show: true, x: view.x, y: view.y, ang: Math.atan2(view.y - this.h * 0.5, view.x - this.w * 0.5) + Math.PI / 2 };
       }
     }
+    let rwrEdge = { show: false };
+    if (this.rwr > 0 && this.threat) {
+      const view = this.project(this.threat);
+      if (!view.on) {
+        rwrEdge = { show: true, x: view.x, y: view.y, ang: Math.atan2(view.y - this.h * 0.5, view.x - this.w * 0.5) + Math.PI / 2 };
+      }
+    }
     const blips = [];
     for (const e of this.remotes.values()) {
       if (e.alive) {
@@ -1563,8 +1709,11 @@ export class Game {
       reload: p.reload,
       missiles: p.missiles,
       flares: p.flares,
+      chaff: p.chaff,
+      seeker: this.seeker,
       god: this.god,
-      warn: !!(this.warning && p.alive),
+      rwr: this.rwr,
+      warn: this.rwr === 2,
       hitMark: this.hitMark,
       tracking: seeking,
       locked,
@@ -1572,6 +1721,7 @@ export class Game {
       track,
       lead,
       edge,
+      rwrEdge,
       stripEdge,
       hint,
       toast: toastOn ? this.toast : "",
@@ -1708,17 +1858,41 @@ export class Game {
   }
 
   scanWarning() {
-    this.warning = false;
+    const p = this.player;
+    let level = 0;
+    let threat = null;
     for (const pr of this.shots || []) {
-      if (pr.on && pr.kind === "missile" && pr.target === this.player && pr.team !== "player") {
-        this.warning = true;
-        return;
+      if (pr.on && pr.kind === "missile" && pr.target === p && pr.team !== "player") {
+        level = 2;
+        threat = pr.pos;
+        break;
       }
     }
+    if (level < 2) {
+      for (const e of this.enemies) {
+        if (!e.alive || (e.mslT || 0) < 0.12) continue;
+        const stage = e.mslT > 0.65 ? 2 : 1;
+        if (stage > level) {
+          level = stage;
+          threat = e.pos;
+        }
+      }
+    }
+    if (this.paintAge < 0.4 && this.paintStage) {
+      const stage = this.paintStage === "lock" ? 2 : 1;
+      if (stage > level) level = stage;
+      const who = this.remotes.get(this.paintedBy);
+      if (who && who.alive) threat = who.pos;
+    }
+    this.rwr = p.alive ? level : 0;
+    this.warning = this.rwr === 2;
+    this.threat = threat;
+    this.audio.rwr(this.rwr);
   }
 
   dropFlares() {
     const p = this.player;
+    p.flareT = 1.8;
     bodyAxes(p.quat, A, B, C);
     let decoy = null;
     let spoofed = 0;
@@ -1728,6 +1902,7 @@ export class Game {
       slot.on = true;
       slot.alive = true;
       slot.flare = true;
+      slot.chaff = false;
       slot.life = 1.8;
       slot.pos.copy(p.pos).addScaledVector(A, -4.5);
       slot.pos.x += (Math.random() - 0.5) * 1.5;
@@ -1741,9 +1916,44 @@ export class Game {
     }
     if (!decoy) return 0;
     for (const pr of this.shots) {
-      if (pr.on && pr.kind === "missile" && pr.team === "enemy" && pr.target === p) {
+      if (pr.on && pr.kind === "missile" && pr.target === p && pr.seek !== "radar") {
         pr.target = decoy;
-        pr.harmless = true;
+        pr.spoofed = true;
+        spoofed += 1;
+      }
+    }
+    return spoofed;
+  }
+
+  dropChaff() {
+    const p = this.player;
+    bodyAxes(p.quat, A, B, C);
+    let decoy = null;
+    let spoofed = 0;
+    for (let i = 0; i < 6; i++) {
+      const slot = this.flarePool.find((item) => !item.on);
+      if (!slot) break;
+      slot.on = true;
+      slot.alive = true;
+      slot.flare = false;
+      slot.chaff = true;
+      slot.life = 2.4;
+      slot.pos.copy(p.pos).addScaledVector(A, -3);
+      slot.pos.x += (Math.random() - 0.5) * 4;
+      slot.pos.y += (Math.random() - 0.5) * 2;
+      slot.pos.z += (Math.random() - 0.5) * 4;
+      slot.vel.copy(p.vel).multiplyScalar(0.15);
+      slot.vel.y -= 2 + i;
+      slot.vel.x += (Math.random() - 0.5) * 14;
+      slot.vel.z += (Math.random() - 0.5) * 14;
+      slot.mesh.scale.setScalar(0.7);
+      if (!decoy) decoy = slot;
+    }
+    if (!decoy) return 0;
+    for (const pr of this.shots) {
+      if (pr.on && pr.kind === "missile" && pr.target === p && pr.seek === "radar") {
+        pr.target = decoy;
+        pr.spoofed = true;
         spoofed += 1;
       }
     }
@@ -1754,7 +1964,7 @@ export class Game {
     for (const f of this.flarePool || []) {
       if (!f.on) continue;
       f.life -= dt;
-      f.vel.y -= 14 * dt;
+      f.vel.y -= (f.chaff ? 3 : 14) * dt;
       f.pos.addScaledVector(f.vel, dt);
       wrapVec3XZ(f.pos);
       if (f.life <= 0 || f.pos.y < surfaceY(f.pos.x, f.pos.z)) {
@@ -1846,6 +2056,8 @@ export class Game {
     pr.turn = extra.turn || 0;
     pr.accel = extra.accel || 0;
     pr.cap = extra.cap || 0;
+    pr.seek = extra.seek || (name === "missile" ? "ir" : null);
+    pr.spoofed = false;
     pr.harmless = false;
     pr.mesh.visible = this.mode === "play";
     pr.mesh.position.copy(pos);
@@ -2154,6 +2366,8 @@ export class Game {
     else if (event === "hit") this.onHit(msg);
     else if (event === "down") this.onDown(msg);
     else if (event === "flare") this.onFlare(msg);
+    else if (event === "chaff") this.onChaff(msg);
+    else if (event === "lock") this.onLock(msg);
     else if (event === "bots") this.onBots(msg);
     else if (event === "aihit") this.onAiHit(msg);
   }
@@ -2269,6 +2483,7 @@ export class Game {
       life: pr.life,
       rad: pr.radius,
       tg: targetId,
+      seek: pr.seek || "ir",
     });
   }
 
@@ -2286,6 +2501,7 @@ export class Game {
     pr.team = "remote";
     pr.harmless = true;
     pr.kind = msg.k === "missile" ? "missile" : "gun";
+    pr.seek = msg.seek || "ir";
     pr.pos.set(msg.p[0], msg.p[1], msg.p[2]);
     pr.vel.set(msg.v[0], msg.v[1], msg.v[2]);
     if (pr.kind === "missile") {
@@ -2366,15 +2582,102 @@ export class Game {
     this.paintBoard();
   }
 
+  banditCounter(e) {
+    let ir = false;
+    let radar = false;
+    for (const pr of this.shots) {
+      if (!pr.on || pr.kind !== "missile" || pr.target !== e) continue;
+      if (pr.seek === "radar") radar = true;
+      else ir = true;
+    }
+    if (ir && e.flareT <= 0 && e.flares > 0) {
+      e.flares -= 1;
+      e.flareT = 1.7;
+      this.spawnDecoy(e, true);
+    }
+    if (radar && e.chaffT <= 0 && e.chaff > 0) {
+      e.chaff -= 1;
+      e.chaffT = 2;
+      this.spawnDecoy(e, false);
+    }
+  }
+
+  spawnDecoy(ent, flare) {
+    const n = flare ? 3 : 5;
+    for (let i = 0; i < n; i++) {
+      const slot = this.flarePool.find((item) => !item.on);
+      if (!slot) return;
+      slot.on = true;
+      slot.alive = true;
+      slot.flare = flare;
+      slot.chaff = !flare;
+      slot.life = flare ? 1.6 : 2.2;
+      slot.pos.copy(ent.pos);
+      slot.pos.x += (Math.random() - 0.5) * 3;
+      slot.pos.y += (Math.random() - 0.5) * 2;
+      slot.pos.z += (Math.random() - 0.5) * 3;
+      slot.vel.set((Math.random() - 0.5) * (flare ? 10 : 16), flare ? -6 : -2, (Math.random() - 0.5) * (flare ? 10 : 16));
+      slot.mesh.scale.setScalar(flare ? 2.2 : 0.65);
+    }
+  }
+
+  nearestDecoy(pos, flare) {
+    let best = null;
+    let bestD = 1e9;
+    for (const slot of this.flarePool) {
+      if (!slot.on) continue;
+      if (flare ? !slot.flare : !slot.chaff) continue;
+      const d = dist3Wrap(pos, slot.pos);
+      if (d < bestD) {
+        bestD = d;
+        best = slot;
+      }
+    }
+    return best;
+  }
+
+  broadcastLock(locked, painting) {
+    if (!this.online || !this.room) return;
+    const tgt = this.lock && this.lock.kind === "pilot" ? this.lock : null;
+    this.lockSendT -= this.frameDt || 0.016;
+    const stage = !tgt || (!locked && !painting) ? "off" : locked ? "lock" : "paint";
+    if (stage === this.lastLockStage && this.lockSendT > 0) return;
+    this.lastLockStage = stage;
+    this.lockSendT = stage === "off" ? 0 : 0.2;
+    this.room.send("lock", { from: this.selfId, to: tgt ? tgt.id : "", stage });
+  }
+
+  onLock(msg) {
+    if (!msg || msg.to !== this.selfId) return;
+    this.paintedBy = msg.from || "";
+    this.paintStage = msg.stage === "off" ? "" : msg.stage;
+    this.paintAge = 0;
+  }
+
+  onChaff(msg) {
+    if (!msg || msg.id === this.selfId) return;
+    const remote = this.remotes.get(msg.id);
+    if (remote) remote.chaffT = 2;
+    for (const pr of this.shots) {
+      if (pr.on && pr.kind === "missile" && pr.seek === "radar" && pr.team === "player" && pr.target && pr.target.id === msg.id) {
+        pr.target = null;
+        pr.spoofed = true;
+      }
+    }
+    if (!remote) return;
+    this.spawnDecoy(remote, false);
+  }
+
   onFlare(msg) {
     if (!msg || msg.id === this.selfId) return;
     const remote = this.remotes.get(msg.id);
     for (const pr of this.shots) {
-      if (pr.on && pr.kind === "missile" && pr.team === "player" && pr.target && pr.target.id === msg.id) {
+      if (pr.on && pr.kind === "missile" && pr.seek !== "radar" && pr.team === "player" && pr.target && pr.target.id === msg.id) {
         pr.target = null;
-        pr.harmless = true;
+        pr.spoofed = true;
       }
     }
+    if (remote) remote.flareT = 1.8;
     if (!remote) return;
     const slot = this.flarePool.find((item) => !item.on);
     if (!slot) return;
@@ -2457,7 +2760,7 @@ export class Game {
   updateService(dt) {
     const p = this.player;
     const parked = p.alive && !p.airborne && onRunway(p.pos.x, p.pos.z) && p.gearDown && p.speed < 14;
-    const needs = p.health < 99.5 || p.fuel < 0.995 || p.missiles < MISSILES || p.flares < FLARES || p.mag < MAG;
+    const needs = p.health < 99.5 || p.fuel < 0.995 || p.missiles < MISSILES || p.flares < FLARES || p.chaff < CHAFF || p.mag < MAG;
     if (!parked || !needs) {
       if (this.servicing && this.serviceT >= 4.2) this.say("READY");
       this.servicing = false;
@@ -2471,6 +2774,7 @@ export class Game {
         fuel: p.fuel,
         missiles: p.missiles,
         flares: p.flares,
+        chaff: p.chaff,
         mag: p.mag,
       };
       this.say("SERVICE");
@@ -2482,6 +2786,7 @@ export class Game {
     if (!this.god) p.fuel = from.fuel + (1 - from.fuel) * u;
     p.missiles = Math.min(MISSILES, Math.round(from.missiles + (MISSILES - from.missiles) * u));
     p.flares = Math.min(FLARES, Math.round(from.flares + (FLARES - from.flares) * u));
+    p.chaff = Math.min(CHAFF, Math.round((from.chaff ?? 0) + (CHAFF - (from.chaff ?? 0)) * u));
     p.mag = Math.min(MAG, Math.round(from.mag + (MAG - from.mag) * u));
     if (u >= 1) {
       p.reserve = RESERVE;
