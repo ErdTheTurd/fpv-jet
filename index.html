@@ -34,6 +34,8 @@
           <li><b>SPACE</b><span>CANNON</span></li>
           <li><b>F</b><span>MISSILE</span></li>
           <li><b>X</b><span>FLARE</span></li>
+          <li><b>Z</b><span>CHAFF</span></li>
+          <li><b>T</b><span>TARGET</span></li>
           <li><b>G</b><span>GEAR</span></li>
           <li><b>ESC</b><span>HOLD</span></li>
           <li><b>V</b><span>STYLE</span></li>
@@ -138,6 +140,9 @@
           <li><b>SPACE / LMB</b><span>CANNON</span></li>
           <li><b>F / RMB</b><span>MISSILE</span></li>
           <li><b>X</b><span>FLARE</span></li>
+          <li><b>Z</b><span>CHAFF</span></li>
+          <li><b>T / MMB</b><span>TARGET</span></li>
+          <li><b>N</b><span>HEAT / RADAR</span></li>
           <li><b>G</b><span>GEAR</span></li>
           <li><b>R</b><span>RELOAD</span></li>
           <li><b>ESC</b><span>HOLD</span></li>
@@ -158,10 +163,11 @@
       <div id="cross"><span></span><span></span><span></span><span></span></div>
       <div id="lockmeter"><i></i></div>
       <div id="locktext"></div>
-      <div id="warn" class="hidden">MISSILE</div>
+      <div id="warn" class="hidden">LOCK</div>
       <div id="trackbox" class="hidden"><i></i><i></i><i></i><i></i><span></span></div>
       <div id="lead" class="hidden"></div>
       <div id="edge" class="hidden"></div>
+      <div id="rwr-edge" class="hidden"></div>
       <div id="strip-edge" class="hidden"></div>
       <div id="nav"></div>
       <div id="service" class="hidden"><span>SERVICE</span><i></i></div>
@@ -186,9 +192,12 @@
         <em>GUN</em>
         <div id="gun">36 / 180</div>
         <em>MSL</em>
+        <div id="seek">HEAT</div>
         <div id="pips"><b></b><b></b><b></b><b></b></div>
         <em>FLR</em>
         <div id="flares">8</div>
+        <em>CHF</em>
+        <div id="chaff">8</div>
         <em>FUEL</em>
         <div id="fuel">100</div>
         <em>GEAR</em>

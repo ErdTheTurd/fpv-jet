@@ -149,7 +149,12 @@ export function createUI(onAction) {
     if (nav) nav.textContent = h.nav || "";
     text("#hud-wave", "WAVE  " + (h.wave || 1));
     text("#dmg", h.health <= 20 ? "CRITICAL" : h.health <= 45 ? "DAMAGE" : "");
-    document.querySelector("#warn").classList.toggle("hidden", !h.warn);
+    text("#seek", h.seeker === "radar" ? "RDR" : "HEAT");
+    const chaff = document.querySelector("#chaff");
+    if (chaff) {
+      chaff.textContent = h.god ? "INF" : String(h.chaff ?? 0);
+      chaff.classList.toggle("dry", !h.god && (h.chaff ?? 0) <= 0);
+    }
     document.querySelector("#cross").classList.toggle("hit", h.hitMark > 0);
     const meter = document.querySelector("#lockmeter");
     const lockText = document.querySelector("#locktext");
@@ -163,7 +168,12 @@ export function createUI(onAction) {
     place("#trackbox", h.track);
     place("#lead", h.lead);
     place("#edge", h.edge);
+    place("#rwr-edge", h.rwrEdge);
     place("#strip-edge", h.stripEdge);
+    const warn = document.querySelector("#warn");
+    warn.classList.toggle("hidden", !h.rwr);
+    warn.textContent = h.rwr === 2 ? "MISSILE" : "LOCK";
+    warn.classList.toggle("paint", h.rwr === 1);
     const track = document.querySelector("#trackbox");
     track.classList.toggle("on", !!h.locked);
     if (h.track && h.track.show) track.querySelector("span").textContent = h.track.label;

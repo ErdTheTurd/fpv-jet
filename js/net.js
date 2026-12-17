@@ -87,7 +87,7 @@ export async function openRoom(code, self, onRoster, onEvent) {
     onRoster(list);
   };
 
-  for (const event of ["state", "shot", "hit", "down", "flare", "bots", "aihit"]) {
+  for (const event of ["state", "shot", "hit", "down", "flare", "chaff", "lock", "bots", "aihit"]) {
     channel.on("broadcast", { event }, ({ payload }) => {
       if (payload) onEvent(event, payload);
     });
