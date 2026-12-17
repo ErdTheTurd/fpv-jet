@@ -28,7 +28,11 @@ The seat is saved in `localStorage` (`fpvjet.pilot.v1`). Wing stripes use the pa
 
 Esc holds the sortie and lists the controls. M mutes the engine. V swaps the picture between Full 3D and Retro, and the title and hold screens have the same switch. The choice is saved in `localStorage` (`fpvjet.look.v1`).
 
-`/` opens a command line. `/god-mode` then Enter toggles god mode: no damage, and cannon ammo, missiles, flares, and boost do not run out. `/autodrive` then Enter toggles an autopilot that flies the jet and shoots. Esc closes the line without running a command. `?god=1` and `?autodrive=1` start with those on. The two can be used together.
+`/` opens a command line. `/god-mode` then Enter toggles god mode: no damage, and cannon ammo, missiles, flares, and boost do not run out. `/autodrive` then Enter toggles an autopilot that flies the jet and shoots. Esc closes the line without running a command. `?god=1` and `?autodrive=1` start with those on. The two can be used together. Both cheats stay off in a multiplayer room.
+
+## Rooms
+
+Create or join a four-letter room from the title plate. A link with `?room=CODE` joins that room. Solo play is unchanged if you never enter one. In a room the fight is free-for-all on the same coast, with a kill and death board. A short respawn follows a loss. With one or two pilots, a few bandits still fly; with three or more it is pilots only.
 
 ## Controls
 
@@ -47,8 +51,9 @@ Esc holds the sortie and lists the controls. M mutes the engine. V swaps the pic
 | Esc | Hold |
 | M | Mute |
 | V | Full 3D / Retro |
-| / then god-mode, Enter | God mode |
-| / then autodrive, Enter | Autopilot |
+| / then god-mode, Enter | God mode (solo) |
+| / then autodrive, Enter | Autopilot (solo) |
+| Create / Join | Multiplayer room |
 
 Attitude holds when you stop moving the mouse. A bank turns the jet. Level the wings to fly straight.
 

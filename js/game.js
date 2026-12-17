@@ -26,6 +26,7 @@ import {
   skyMaterial,
 } from "./style.js";
 import { buildPilot, defaultPilot, loadPilot, sanitizePilot, savePilot } from "./pilot.js";
+import { cleanRoom, openRoom, pilotId, roomCode } from "./net.js";
 import {
   AIR_H,
   AIR_SPAWN,
@@ -115,8 +116,24 @@ export class Game {
     this.cmd = "";
     this.ignoreUnlock = false;
     const params = new URLSearchParams(location.search);
-    this.god = params.get("god") === "1";
-    this.auto = params.get("autodrive") === "1";
+    this.pendingRoom = cleanRoom(params.get("room"));
+    this.god = this.pendingRoom ? false : params.get("god") === "1";
+    this.auto = this.pendingRoom ? false : params.get("autodrive") === "1";
+    this.selfId = pilotId();
+    this.online = false;
+    this.room = null;
+    this.roster = [];
+    this.amHost = false;
+    this.remotes = new Map();
+    this.kills = new Map();
+    this.deaths = new Map();
+    this.seenHits = new Set();
+    this.hitSeq = 0;
+    this.shotSeq = 0;
+    this.downT = 0;
+    this.lastHitBy = "";
+    this.netSendT = 0;
+    this.botSendT = 0;
     this.autoFire = false;
     this.autoTarget = null;
     this.autoMslCd = 0;
@@ -208,6 +225,7 @@ export class Game {
     this.debug = new URLSearchParams(location.search).has("debug");
     window.__FPV_READY = true;
     if (this.debug) window.__fpv = this;
+    if (this.pendingRoom.length === 4) this.joinRoom(this.pendingRoom);
   }
 
   start() {
@@ -377,6 +395,10 @@ export class Game {
   }
 
   toggleGod() {
+    if (this.online) {
+      this.say("SOLO ONLY");
+      return;
+    }
     this.god = !this.god;
     if (this.god) this.fillGod();
     this.syncCheats();
@@ -384,6 +406,10 @@ export class Game {
   }
 
   toggleAuto() {
+    if (this.online) {
+      this.say("SOLO ONLY");
+      return;
+    }
     this.auto = !this.auto;
     this.autoFire = false;
     this.autoTarget = null;
@@ -423,11 +449,11 @@ export class Game {
     if (e.target instanceof HTMLInputElement) return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     if (e.code === "Escape" && down) {
-      if (this.mode === "creator" || (this.mode === "play" && !this.player.alive)) this.setMode("title");
-      else if (this.mode === "play" && this.player.alive) this.setMode("pause");
+      if (this.mode === "creator" || (this.mode === "play" && !this.player.alive && !this.online)) this.setMode("title");
+      else if (this.mode === "play") this.setMode("pause");
       return;
     }
-    if (down && this.mode === "play" && !this.player.alive && !e.repeat) {
+    if (down && this.mode === "play" && !this.player.alive && !this.online && !e.repeat) {
       if (e.code === "Enter" || e.code === "Space") this.startSortie("air");
       return;
     }
@@ -491,6 +517,18 @@ export class Game {
     }
     if (action === "restart") {
       this.startSortie("air");
+      return;
+    }
+    if (action === "room-make") {
+      this.joinRoom(roomCode());
+      return;
+    }
+    if (action === "room-join") {
+      this.joinRoom(this.ui.roomCode());
+      return;
+    }
+    if (action === "room-leave") {
+      this.leaveRoom();
       return;
     }
     if (action === "fly" || action === "air") {
@@ -579,6 +617,11 @@ export class Game {
     }
     this.applyClear();
     this.ui.setMode(mode, this.meta());
+    this.ui.showRoom(mode === "title");
+    if (mode !== "play") {
+      this.ui.board(false, []);
+      this.ui.callers([]);
+    }
     this.applyVisibility();
   }
 
@@ -589,7 +632,7 @@ export class Game {
   }
 
   startSortie(kind) {
-    this.score = 0;
+    this.score = this.online ? this.kills.get(this.selfId) * 100 || 0 : 0;
     this.wave = 1;
     this.breather = 0;
     this.waveWaiting = false;
@@ -609,7 +652,18 @@ export class Game {
     this.applyLivery(this.pilot);
     if (kind === "air") this.placeAir();
     else this.placeRunway();
-    this.spawnWave();
+    if (this.online) {
+      if (this.amHost) {
+        this.spawnWave();
+        this.keepRoomAi(1);
+      } else {
+        for (const e of this.enemies) {
+          e.alive = false;
+          e.mesh.visible = false;
+        }
+      }
+      if (this.room) this.room.retack(this.selfCard());
+    } else this.spawnWave();
     this.fighting = true;
     this.say("WAVE  1");
     this.setMode("play");
@@ -648,7 +702,7 @@ export class Game {
     p.alive = false;
     p.health = 0;
     this.firing = false;
-    this.fighting = false;
+    if (!this.online) this.fighting = false;
     this.deathReason = REASON[reason] || "LOST";
     this.burst(p.pos, 1.8);
     this.audio.explosion();
@@ -656,7 +710,12 @@ export class Game {
     this.gunTarget = null;
     this.warning = false;
     this.commitBest();
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (this.online) {
+      this.downT = 2.5;
+      this.mousePitch = 0;
+      this.mouseRoll = 0;
+      this.noteDown(reason);
+    } else if (document.pointerLockElement) document.exitPointerLock();
   }
 
   commitBest() {
@@ -703,12 +762,28 @@ export class Game {
         p.pos.y = floor;
         p.vel.multiplyScalar(0.45);
       }
+      if (this.online) {
+        this.downT -= dt;
+        if (this.downT <= 0) {
+          this.respawnOnline();
+          this.stepRemotes();
+          this.pumpNet(0.1);
+          this.syncJet();
+          this.updateCamera(dt);
+          this.followWorld();
+          this.pushHud();
+          return;
+        }
+      }
       this.syncJet();
       this.updateBursts(dt);
       this.updateProjectiles(dt);
       this.updateFlares(dt);
       this.stepPylons(dt, false);
-      this.stepEnemies(dt, false);
+      if (!this.online || this.amHost) this.stepEnemies(dt, false);
+      else this.presentActors();
+      this.stepRemotes();
+      this.pumpNet(dt);
       this.audio.engine(0, false, false);
       this.updateCamera(dt);
       this.followWorld();
@@ -717,10 +792,10 @@ export class Game {
     }
 
     const input = this.gather(dt);
-    if (this.auto) steerAutodrive(this, input, dt);
+    if (this.auto && !this.online) steerAutodrive(this, input, dt);
     else this.autoFire = false;
     this.boosting = input.boosting;
-    if (this.god) this.fillGod();
+    if (this.god && !this.online) this.fillGod();
     else if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
     else p.boostTank = Math.min(1, p.boostTank + dt * 0.16);
     if (p.flareCd > 0) p.flareCd -= dt;
@@ -733,16 +808,19 @@ export class Game {
     } else if (p.alive && p.speed > 30 && this.hitStructure() && !this.god) this.killPlayer("STRUCTURE");
 
     if (p.alive) {
-      if (this.god) this.fillGod();
-      this.autoFire = this.auto && autodriveGun(this);
+      if (this.god && !this.online) this.fillGod();
+      this.autoFire = this.auto && !this.online && autodriveGun(this);
       this.fireGun(dt);
       this.updateLock(dt);
-      if (this.auto) this.autodriveOrdnance(dt);
-      if (this.god) this.fillGod();
-      this.stepEnemies(dt, !this.freezeAi);
-      this.stepPylons(dt, !this.freezeAi);
+      if (this.auto && !this.online) this.autodriveOrdnance(dt);
+      if (this.god && !this.online) this.fillGod();
+      if (!this.online || this.amHost) this.stepEnemies(dt, !this.freezeAi);
+      else this.presentActors();
+      this.stepPylons(dt, !this.freezeAi && !this.online);
       this.resolveRams();
     }
+    this.stepRemotes();
+    this.pumpNet(dt);
     this.updateProjectiles(dt);
     this.updateBursts(dt);
     this.updateFlares(dt);
@@ -817,7 +895,8 @@ export class Game {
     A.x += (Math.random() - 0.5) * 0.005;
     A.y += (Math.random() - 0.5) * 0.004;
     A.z += (Math.random() - 0.5) * 0.005;
-    this.launch("gun", "player", D, A, 880, { inherit: p.vel, dmg: 6, life: 1.15, radius: 6.2 });
+    const gunShot = this.launch("gun", "player", D, A, 880, { inherit: p.vel, dmg: 6, life: 1.15, radius: 6.2 });
+    this.announceShot(gunShot, null);
     this.audio.cannon();
     if (!this.god && p.mag <= 0) this.requestReload();
   }
@@ -845,7 +924,7 @@ export class Game {
     if (!this.god) this.player.missiles -= 1;
     bodyAxes(this.player.quat, A, B, C);
     D.set(0, 0.12, -4.4).applyQuaternion(this.player.quat).add(this.player.pos);
-    this.launch("missile", "player", D, A, 170, {
+    const missile = this.launch("missile", "player", D, A, 170, {
       inherit: this.player.vel,
       dmg: 50,
       life: 5.6,
@@ -855,6 +934,8 @@ export class Game {
       accel: 160,
       cap: 340,
     });
+    const tg = this.lock.kind === "pilot" ? this.lock.id : this.lock.kind === "jet" ? "ai:" + this.lock.id : null;
+    this.announceShot(missile, tg);
     this.audio.missile();
   }
 
@@ -872,6 +953,7 @@ export class Game {
     const spoofed = this.dropFlares();
     this.audio.flare();
     if (spoofed) this.say("SPOOF");
+    if (this.online && this.room) this.room.send("flare", { id: this.selfId });
   }
 
   autodriveOrdnance(dt) {
@@ -922,6 +1004,7 @@ export class Game {
       }
     };
     for (const ent of this.enemies) consider(ent, 0.2, 1700, true);
+    if (this.online) for (const ent of this.remotes.values()) consider(ent, 0.2, 1700, true);
     if (!best) for (const ent of this.pylons) consider(ent, 0.24, 1400, false);
     if (!gunBest) {
       for (const ent of this.pylons) consider(ent, 0.24, 1400, true);
@@ -996,6 +1079,10 @@ export class Game {
       wrapVec3XZ(e.pos);
     }
     this.presentActors();
+    if (this.online) {
+      if (this.amHost) this.keepRoomAi(dt);
+      return;
+    }
     if (!think || !p.alive || !this.fighting) return;
     if (alive === 0 && this.breather <= 0 && !this.waveWaiting) {
       this.waveWaiting = true;
@@ -1104,14 +1191,34 @@ export class Game {
       }
       let hit = false;
       if (pr.team === "player") {
-        for (const ent of this.enemies) {
-          if (ent.alive && dist3Wrap(pr.pos, ent.pos) < pr.radius) {
-            this.damage(ent, pr.dmg, "GUN");
-            hit = true;
-            break;
+        const aiLocal = !(this.online && !this.amHost);
+        if (aiLocal) {
+          for (const ent of this.enemies) {
+            if (ent.alive && dist3Wrap(pr.pos, ent.pos) < pr.radius) {
+              this.damage(ent, pr.dmg, "GUN");
+              hit = true;
+              break;
+            }
+          }
+        } else {
+          for (const ent of this.enemies) {
+            if (ent.alive && dist3Wrap(pr.pos, ent.pos) < pr.radius + 4) {
+              if (this.room) this.room.send("aihit", { i: ent.id, s: this.selfId, dmg: pr.dmg });
+              hit = true;
+              break;
+            }
           }
         }
-        if (!hit) {
+        if (!hit && this.online) {
+          for (const ent of this.remotes.values()) {
+            if (ent.alive && !ent.invuln && dist3Wrap(pr.pos, ent.pos) < pr.radius + 6) {
+              this.declareHit(ent.id, pr);
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (!hit && !this.online) {
           const radius = pr.kind === "missile" ? Math.max(pr.radius, 9) : 8;
           for (const ent of this.pylons) {
             if (ent.alive && dist3Wrap(pr.pos, ent.pos) < radius) {
@@ -1122,6 +1229,19 @@ export class Game {
           }
         }
         if (hit) this.hitMark = 0.09;
+      } else if (this.online && this.amHost && pr.team === "enemy" && !pr.harmless) {
+        for (const ent of this.remotes.values()) {
+          if (ent.alive && !ent.invuln && dist3Wrap(pr.pos, ent.pos) < pr.radius + 6) {
+            this.declareHit(ent.id, pr);
+            hit = true;
+            break;
+          }
+        }
+        if (!hit && this.player.alive && this.player.invuln <= 0 && dist3Wrap(pr.pos, this.player.pos) < pr.radius) {
+          const cause = pr.kind === "flak" ? "FLAK" : pr.kind === "missile" ? "MISSILE" : "GUN";
+          this.damage(this.player, pr.dmg, cause);
+          hit = true;
+        }
       } else if (!pr.harmless && this.player.alive && this.player.invuln <= 0 && dist3Wrap(pr.pos, this.player.pos) < pr.radius) {
         const cause = pr.kind === "flak" ? "FLAK" : pr.kind === "missile" ? "MISSILE" : "GUN";
         this.damage(this.player, pr.dmg, cause);
@@ -1143,7 +1263,7 @@ export class Game {
     }
   }
 
-  damage(ent, amount, cause) {
+  damage(ent, amount, cause, killer) {
     if (!ent || !ent.alive) return;
     if (ent === this.player) {
       if (this.god || this.player.invuln > 0) return;
@@ -1162,9 +1282,12 @@ export class Game {
     this.burst(ent.pos, ent.kind === "jet" ? 1.7 : 1.25);
     this.audio.explosion();
     const pts = ent.kind === "jet" ? 100 : 50;
-    this.score += pts;
-    this.commitBest();
-    this.say("KILL  " + ent.name + "  +" + pts);
+    if (this.online && ent.kind === "jet") this.noteAiDown(killer || this.selfId, ent.name);
+    else {
+      this.score += pts;
+      this.commitBest();
+      this.say("KILL  " + ent.name + "  +" + pts);
+    }
     if (this.lock === ent) {
       this.lock = null;
       this.lockT = 0;
@@ -1260,9 +1383,11 @@ export class Game {
 
   pushHud() {
     const p = this.player;
-    const dead = this.mode === "play" && !p.alive;
+    const dead = this.mode === "play" && !p.alive && !this.online;
     if (this.mode !== "play") {
       this.ui.hud({ show: false, dead: false });
+      this.ui.board(false, []);
+      this.ui.callers([]);
       return;
     }
     bodyAxes(p.quat, A, B, C);
@@ -1312,7 +1437,8 @@ export class Game {
     }
     let nearest = null;
     let nearestD = 1e9;
-    for (const ent of this.enemies) {
+    const threats = this.online ? [...this.enemies, ...this.remotes.values()] : this.enemies;
+    for (const ent of threats) {
       if (!ent.alive) continue;
       const d = dist3Wrap(ent.pos, p.pos);
       if (d < nearestD) {
@@ -1327,6 +1453,15 @@ export class Game {
       }
     }
     const blips = [];
+    for (const e of this.remotes.values()) {
+      if (e.alive) {
+        blips.push({
+          x: deltaWrap(p.pos.x, e.pos.x, WORLD_W),
+          z: deltaWrap(p.pos.z, e.pos.z, WORLD_D),
+          k: "bandit",
+        });
+      }
+    }
     for (const e of this.enemies) {
       if (e.alive) {
         blips.push({
@@ -1352,7 +1487,7 @@ export class Game {
     });
     const toastOn = this.toast && this.toastAge < 2;
     this.ui.hud({
-      show: p.alive,
+      show: p.alive || (this.online && this.mode === "play"),
       dead,
       callsign: this.pilot.callsign,
       reason: this.deathReason,
@@ -1390,6 +1525,8 @@ export class Game {
       hurt: Math.max(this.hurt, p.health < 30 && p.alive ? 0.45 : 0),
       blips,
     });
+    this.paintBoard();
+    this.paintCallers();
   }
 
   project(pos) {
@@ -1515,7 +1652,7 @@ export class Game {
   scanWarning() {
     this.warning = false;
     for (const pr of this.shots || []) {
-      if (pr.on && pr.kind === "missile" && pr.team === "enemy" && pr.target === this.player) {
+      if (pr.on && pr.kind === "missile" && pr.target === this.player && pr.team !== "player") {
         this.warning = true;
         return;
       }
@@ -1582,7 +1719,7 @@ export class Game {
     this.pools = {
       gun: this.pool(paintedGeo(0.07, 0.07, 0.85, PALETTE.signal), 36, "gun"),
       egun: this.pool(paintedGeo(0.07, 0.07, 0.75, PALETTE.brass), 28, "egun"),
-      missile: this.pool(missile.geometry(), 10, "missile"),
+      missile: this.pool(missile.geometry(), 18, "missile"),
       flak: this.pool(paintedGeo(0.08, 0.08, 1.5, PALETTE.brass), 10, "flak"),
     };
     this.shots = [...this.pools.gun, ...this.pools.egun, ...this.pools.missile, ...this.pools.flak];
@@ -1635,7 +1772,7 @@ export class Game {
 
   launch(name, team, pos, dir, speed, extra) {
     const pr = this.pools[name].find((item) => !item.on);
-    if (!pr) return;
+    if (!pr) return null;
     pr.on = true;
     pr.team = team;
     pr.pos.copy(pos);
@@ -1654,6 +1791,7 @@ export class Game {
     pr.harmless = false;
     pr.mesh.visible = this.mode === "play";
     pr.mesh.position.copy(pos);
+    return pr;
   }
 
   makeBursts() {
@@ -1800,6 +1938,517 @@ export class Game {
     this.commitBest();
     this.syncJet();
   }
+
+  selfCard() {
+    const p = this.pilot;
+    return {
+      id: this.selfId,
+      callsign: p.callsign,
+      pilot: {
+        callsign: p.callsign,
+        face: p.face,
+        skin: p.skin,
+        hair: p.hair,
+        hairColor: p.hairColor,
+        helmet: p.helmet,
+        visor: p.visor,
+        suit: p.suit,
+        patch: p.patch,
+        patchColor: p.patchColor,
+      },
+    };
+  }
+
+  async joinRoom(code) {
+    const clean = cleanRoom(code);
+    if (clean.length !== 4) {
+      this.say("BAD CODE");
+      this.ui.setRoom({ phase: "idle", error: "NEED 4" });
+      return;
+    }
+    if (this.room) await this.leaveRoom(false);
+    this.ui.setRoom({ phase: "wait", code: clean, pilots: [] });
+    try {
+      this.room = await openRoom(
+        clean,
+        this.selfCard(),
+        (list) => this.onRoster(list),
+        (event, payload) => this.onNet(event, payload),
+      );
+    } catch (err) {
+      this.room = null;
+      this.online = false;
+      this.ui.setRoom({ phase: "idle", error: "NO LINK" });
+      this.say("NO LINK");
+      return;
+    }
+    this.online = true;
+    this.dropCheats();
+    const url = new URL(location.href);
+    url.searchParams.set("room", clean);
+    history.replaceState(null, "", url);
+    this.ui.setRoom({ phase: "in", code: clean, pilots: this.roster });
+    this.say("ROOM  " + clean);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+    } catch {
+      /* the code is on the plate */
+    }
+  }
+
+  async leaveRoom(speak = true) {
+    const room = this.room;
+    this.room = null;
+    this.online = false;
+    this.amHost = false;
+    this.roster = [];
+    for (const id of [...this.remotes.keys()]) this.dropRemote(id);
+    if (room) {
+      try {
+        await room.close();
+      } catch {
+        /* channel already closed */
+      }
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete("room");
+    history.replaceState(null, "", url);
+    this.ui.setRoom({ phase: "idle", pilots: [] });
+    this.paintBoard();
+    if (speak) this.say("SOLO");
+  }
+
+  dropCheats() {
+    if (!this.god && !this.auto) return;
+    this.god = false;
+    this.auto = false;
+    this.autoFire = false;
+    this.autoTarget = null;
+    this.syncCheats();
+  }
+
+  onRoster(list) {
+    this.roster = list;
+    const ids = new Set(list.map((item) => item.id));
+    for (const item of list) {
+      if (item.id === this.selfId) continue;
+      this.ensureRemote(item);
+    }
+    for (const id of [...this.remotes.keys()]) {
+      if (!ids.has(id)) this.dropRemote(id);
+    }
+    this.amHost = list.length > 0 && list[0].id === this.selfId;
+    if (this.ui) this.ui.setRoom({ phase: this.online ? "in" : "idle", code: this.room && this.room.code, pilots: list });
+    this.paintBoard();
+    if (this.online && this.amHost && this.mode === "play") this.keepRoomAi(1);
+  }
+
+  ensureRemote(info) {
+    let remote = this.remotes.get(info.id);
+    const pilot = sanitizePilot({ ...(info.pilot || {}), callsign: info.callsign });
+    const key = JSON.stringify(pilot);
+    if (!remote) {
+      remote = {
+        id: info.id,
+        name: pilot.callsign,
+        kind: "pilot",
+        pos: new THREE.Vector3(),
+        quat: new THREE.Quaternion(),
+        vel: new THREE.Vector3(),
+        alive: false,
+        hp: 100,
+        invuln: false,
+        buf: [],
+        mesh: null,
+        pilotKey: "",
+      };
+      this.remotes.set(info.id, remote);
+    }
+    remote.name = pilot.callsign;
+    if (remote.pilotKey !== key) {
+      if (remote.mesh) {
+        this.scene.remove(remote.mesh);
+        disposeObj(remote.mesh);
+      }
+      remote.mesh = kiteMeshes(pilot, "exterior", this.mats);
+      remote.mesh.visible = false;
+      this.scene.add(remote.mesh);
+      remote.pilotKey = key;
+    }
+  }
+
+  dropRemote(id) {
+    const remote = this.remotes.get(id);
+    if (!remote) return;
+    if (remote.mesh) {
+      this.scene.remove(remote.mesh);
+      disposeObj(remote.mesh);
+    }
+    this.remotes.delete(id);
+  }
+
+  onNet(event, msg) {
+    if (!this.online || !msg) return;
+    if (event === "state") this.onState(msg);
+    else if (event === "shot") this.spawnNetShot(msg);
+    else if (event === "hit") this.onHit(msg);
+    else if (event === "down") this.onDown(msg);
+    else if (event === "flare") this.onFlare(msg);
+    else if (event === "bots") this.onBots(msg);
+    else if (event === "aihit") this.onAiHit(msg);
+  }
+
+  onState(msg) {
+    if (msg.bots) this.onBots(msg);
+    const remote = this.remotes.get(msg.id);
+    if (!remote || !msg.p || !msg.q || !msg.v) return;
+    const sample = {
+      t: performance.now() / 1000,
+      p: new THREE.Vector3(msg.p[0], msg.p[1], msg.p[2]),
+      q: new THREE.Quaternion(msg.q[0], msg.q[1], msg.q[2], msg.q[3]).normalize(),
+      v: new THREE.Vector3(msg.v[0], msg.v[1], msg.v[2]),
+    };
+    const prev = remote.buf[remote.buf.length - 1];
+    if (prev && dist3Wrap(prev.p, sample.p) > 180) remote.buf.length = 0;
+    remote.buf.push(sample);
+    if (remote.buf.length > 8) remote.buf.shift();
+    remote.alive = !!msg.a;
+    remote.hp = msg.h | 0;
+    remote.invuln = !!msg.u;
+  }
+
+  stepRemotes() {
+    const now = performance.now() / 1000 - 0.1;
+    for (const remote of this.remotes.values()) {
+      const buf = remote.buf;
+      if (!buf.length) continue;
+      while (buf.length > 2 && buf[1].t <= now) buf.shift();
+      const a = buf[0];
+      const b = buf[1];
+      if (!b || now <= a.t) {
+        remote.pos.copy(a.p);
+        remote.quat.copy(a.q);
+        remote.vel.copy(a.v);
+      } else {
+        const u = clamp((now - a.t) / Math.max(0.016, b.t - a.t), 0, 1);
+        C.set(
+          a.p.x + deltaWrap(a.p.x, b.p.x, WORLD_W),
+          b.p.y,
+          a.p.z + deltaWrap(a.p.z, b.p.z, WORLD_D),
+        );
+        remote.pos.lerpVectors(a.p, C, u);
+        wrapVec3XZ(remote.pos);
+        remote.quat.copy(a.q).slerp(b.q, u);
+        remote.vel.lerpVectors(a.v, b.v, u);
+      }
+    }
+    this.presentRemotes();
+  }
+
+  presentRemotes() {
+    const play = this.mode === "play";
+    for (const remote of this.remotes.values()) {
+      if (!remote.mesh) continue;
+      if (!remote.alive || !play) {
+        remote.mesh.visible = false;
+        continue;
+      }
+      nearestOnTorus(B, remote.pos, this.player.pos);
+      remote.mesh.position.copy(B);
+      remote.mesh.quaternion.copy(remote.quat);
+      remote.mesh.visible = true;
+    }
+  }
+
+  pumpNet(dt) {
+    if (!this.room || !this.online || this.mode !== "play") return;
+    this.netSendT += dt;
+    if (this.netSendT < 0.08) return;
+    this.netSendT = 0;
+    const p = this.player;
+    const q = p.quat.toArray();
+    const payload = {
+      id: this.selfId,
+      p: [round1(p.pos.x), round1(p.pos.y), round1(p.pos.z)],
+      q: [round3(q[0]), round3(q[1]), round3(q[2]), round3(q[3])],
+      v: [round1(p.vel.x), round1(p.vel.y), round1(p.vel.z)],
+      h: Math.round(p.health),
+      a: p.alive ? 1 : 0,
+      u: p.invuln > 0 ? 1 : 0,
+    };
+    if (this.amHost) {
+      payload.bots = this.enemies.map((e) => {
+        const eq = e.quat.toArray();
+        return {
+          i: e.id,
+          p: [round1(e.pos.x), round1(e.pos.y), round1(e.pos.z)],
+          q: [round3(eq[0]), round3(eq[1]), round3(eq[2]), round3(eq[3])],
+          v: [round1(e.vel.x), round1(e.vel.y), round1(e.vel.z)],
+          a: e.alive ? 1 : 0,
+          h: Math.round(e.hp),
+        };
+      });
+    }
+    this.room.send("state", payload);
+  }
+
+  announceShot(pr, targetId) {
+    if (!this.online || !this.room || !pr) return;
+    this.room.send("shot", {
+      id: this.selfId + ":" + (++this.shotSeq),
+      from: this.selfId,
+      k: pr.kind,
+      p: [round1(pr.pos.x), round1(pr.pos.y), round1(pr.pos.z)],
+      v: [round1(pr.vel.x), round1(pr.vel.y), round1(pr.vel.z)],
+      dmg: pr.dmg,
+      life: pr.life,
+      rad: pr.radius,
+      tg: targetId,
+    });
+  }
+
+  spawnNetShot(msg) {
+    if (!msg || msg.from === this.selfId || !msg.p || !msg.v) return;
+    const speed = Math.hypot(msg.v[0], msg.v[1], msg.v[2]) || 1;
+    D.set(msg.p[0], msg.p[1], msg.p[2]);
+    A.set(msg.v[0], msg.v[1], msg.v[2]);
+    const pr = this.launch(msg.k === "missile" ? "missile" : "gun", "remote", D, A, speed, {
+      dmg: 0,
+      life: msg.life || 1,
+      radius: msg.rad || 4,
+    });
+    if (!pr) return;
+    pr.team = "remote";
+    pr.harmless = true;
+    pr.kind = msg.k === "missile" ? "missile" : "gun";
+    pr.pos.set(msg.p[0], msg.p[1], msg.p[2]);
+    pr.vel.set(msg.v[0], msg.v[1], msg.v[2]);
+    if (pr.kind === "missile") {
+      pr.turn = 2.4;
+      pr.accel = 120;
+      pr.cap = 320;
+      if (msg.tg === this.selfId) pr.target = this.player;
+      else if (this.remotes.has(msg.tg)) pr.target = this.remotes.get(msg.tg);
+      else if (typeof msg.tg === "string" && msg.tg.startsWith("ai:")) {
+        const bandit = this.enemies[Number(msg.tg.slice(3))];
+        if (bandit) pr.target = bandit;
+      }
+    }
+  }
+
+  declareHit(victimId, pr) {
+    if (!this.room) return;
+    const remote = this.remotes.get(victimId);
+    if (remote && remote.invuln) return;
+    this.room.send("hit", {
+      id: this.selfId + ":" + (++this.hitSeq),
+      s: this.selfId,
+      v: victimId,
+      dmg: pr.dmg,
+      c: pr.kind === "missile" ? "MISSILE" : "GUN",
+    });
+    this.hitMark = 0.09;
+  }
+
+  onHit(msg) {
+    if (!msg || !msg.id || this.seenHits.has(msg.id)) return;
+    this.seenHits.add(msg.id);
+    if (this.seenHits.size > 80) this.seenHits.delete(this.seenHits.values().next().value);
+    if (msg.v !== this.selfId) return;
+    if (!this.player.alive || this.player.invuln > 0) return;
+    this.lastHitBy = msg.s || "";
+    this.damage(this.player, Math.min(60, msg.dmg || 6), msg.c || "GUN");
+  }
+
+  noteDown(reason) {
+    const credited = reason === "GUN" || reason === "MISSILE" || reason === "FLAK";
+    const msg = {
+      s: credited ? (this.lastHitBy || "") : "",
+      v: this.selfId,
+      n: this.pilot.callsign,
+      c: reason || "GUN",
+    };
+    this.applyDown(msg);
+    if (this.room) this.room.send("down", msg);
+    this.lastHitBy = "";
+  }
+
+  onDown(msg) {
+    if (!msg || msg.v === this.selfId) return;
+    this.applyDown(msg);
+  }
+
+  applyDown(msg) {
+    if (msg.s) this.kills.set(msg.s, (this.kills.get(msg.s) || 0) + 1);
+    if (msg.v) this.deaths.set(msg.v, (this.deaths.get(msg.v) || 0) + 1);
+    if (msg.s === this.selfId) {
+      this.score += 100;
+      this.commitBest();
+      this.say("KILL  " + (msg.n || "PILOT") + "  +100");
+    }
+    this.paintBoard();
+  }
+
+  noteAiDown(shooter, name) {
+    const msg = { s: shooter || this.selfId, v: "", n: name || "BANDIT", ai: 1 };
+    if (msg.s) this.kills.set(msg.s, (this.kills.get(msg.s) || 0) + 1);
+    if (msg.s === this.selfId) {
+      this.score += 100;
+      this.commitBest();
+      this.say("KILL  " + msg.n + "  +100");
+    }
+    if (this.room) this.room.send("down", msg);
+    this.paintBoard();
+  }
+
+  onFlare(msg) {
+    if (!msg || msg.id === this.selfId) return;
+    const remote = this.remotes.get(msg.id);
+    for (const pr of this.shots) {
+      if (pr.on && pr.kind === "missile" && pr.team === "player" && pr.target && pr.target.id === msg.id) {
+        pr.target = null;
+        pr.harmless = true;
+      }
+    }
+    if (!remote) return;
+    const slot = this.flarePool.find((item) => !item.on);
+    if (!slot) return;
+    slot.on = true;
+    slot.alive = true;
+    slot.life = 1.4;
+    slot.pos.copy(remote.pos);
+    slot.vel.set((Math.random() - 0.5) * 8, 6, (Math.random() - 0.5) * 8);
+    slot.mesh.scale.setScalar(2.4);
+  }
+
+  onBots(msg) {
+    if (!this.online || this.amHost || !msg || !msg.bots) return;
+    for (const bot of msg.bots) {
+      const e = this.enemies[bot.i];
+      if (!e || !bot.p || !bot.q) continue;
+      e.pos.set(bot.p[0], bot.p[1], bot.p[2]);
+      e.quat.set(bot.q[0], bot.q[1], bot.q[2], bot.q[3]).normalize();
+      if (bot.v) e.vel.set(bot.v[0], bot.v[1], bot.v[2]);
+      e.alive = !!bot.a;
+      e.hp = bot.h | 0;
+      e.mesh.visible = this.mode === "play" && e.alive;
+    }
+    this.presentActors();
+  }
+
+  onAiHit(msg) {
+    if (!this.amHost || !this.room || !msg) return;
+    const e = this.enemies[msg.i];
+    const who = this.remotes.get(msg.s);
+    if (!e || !e.alive || !who || !who.alive) return;
+    if (dist3Wrap(who.pos, e.pos) > 980) return;
+    this.damage(e, Math.min(50, msg.dmg || 6), "GUN", msg.s);
+  }
+
+  roomAiCount() {
+    const humans = Math.max(1, this.roster.length);
+    if (humans >= 3) return 0;
+    if (humans === 2) return 2;
+    return 3;
+  }
+
+  keepRoomAi(dt) {
+    if (!this.amHost) return;
+    const want = this.roomAiCount();
+    let alive = 0;
+    for (const e of this.enemies) if (e.alive) alive += 1;
+    for (const e of this.enemies) {
+      if (e.alive) {
+        if (alive > want) {
+          e.alive = false;
+          e.mesh.visible = false;
+          alive -= 1;
+        }
+        continue;
+      }
+      if (alive >= want) continue;
+      e.respawn = (e.respawn || 0) - dt;
+      if (e.respawn <= 0) {
+        placeBandit(e, this.player, alive, Math.max(1, want));
+        e.name = BANDIT_NAMES[e.id] || e.name;
+        e.respawn = 0;
+        alive += 1;
+      }
+    }
+  }
+
+  respawnOnline() {
+    const p = this.player;
+    const ang = Math.random() * Math.PI * 2;
+    const spread = 220 + Math.random() * 80;
+    p.pos.x += Math.cos(ang) * spread;
+    p.pos.z += Math.sin(ang) * spread;
+    wrapVec3XZ(p.pos);
+    const floor = surfaceY(p.pos.x, p.pos.z);
+    p.pos.y = Math.max(floor + 70, 180);
+    p.quat.identity();
+    refill(p, 2.2);
+    p.airborne = true;
+    p.clearOfGround = true;
+    p.speed = 140;
+    p.throttle = 0.75;
+    bodyAxes(p.quat, A, B, C);
+    p.vel.copy(A).multiplyScalar(p.speed);
+    this.downT = 0;
+    this.fighting = true;
+    this.firing = false;
+    this.say("UP");
+    this.syncJet();
+    this.lockPointer();
+  }
+
+  paintBoard() {
+    if (!this.ui) return;
+    if (!this.online || this.mode !== "play") {
+      this.ui.board(false, []);
+      return;
+    }
+    const rows = [];
+    const seen = new Set();
+    const add = (id, name) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      rows.push({
+        name: name || "PILOT",
+        k: this.kills.get(id) || 0,
+        d: this.deaths.get(id) || 0,
+        me: id === this.selfId,
+      });
+    };
+    add(this.selfId, this.pilot.callsign);
+    for (const item of this.roster) add(item.id, item.callsign);
+    rows.sort((a, b) => b.k - a.k || a.name.localeCompare(b.name));
+    this.ui.board(true, rows, this.room ? this.room.code : "");
+  }
+
+  paintCallers() {
+    if (!this.ui) return;
+    if (!this.online || this.mode !== "play") {
+      this.ui.callers([]);
+      return;
+    }
+    const tags = [];
+    for (const remote of this.remotes.values()) {
+      if (!remote.alive) continue;
+      const view = this.project(remote.pos);
+      if (!view.on) continue;
+      tags.push({ id: remote.id, name: remote.name, x: view.x, y: view.y });
+    }
+    this.ui.callers(tags);
+  }
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function round3(n) {
+  return Math.round(n * 1000) / 1000;
 }
 
 function mark(geo, material, role, shadow) {
