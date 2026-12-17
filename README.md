@@ -44,6 +44,7 @@ Create or join a four-letter room from the title plate. A link with `?room=CODE`
 | Arrow keys | Pitch and roll |
 | Shift | Boost |
 | C | Brake |
+| G | Landing gear |
 | Space or left click | Cannon |
 | F or right click | Missile, after a lock |
 | X | Flares |
@@ -98,10 +99,10 @@ node preview/capture.mjs
 
 ## Known gaps
 
-- The flight model is arcade. There is no fuel system, flaps, or per-part damage.
-- Bandits pursue, turn for the tail, and break when you sit on theirs. A few of them fire missiles. Flares spoil a missile that is already on you. Pylons still throw flak.
-- One repeating **3200 m × 3200 m** coast tile. The world wraps like *Asteroids*: leave one edge and you re-enter on the opposite side with no barrier and no edge warning. Terrain, props, and water are drawn on a 3×3 tile ring so the horizon stays continuous.
+- The flight model is arcade. Fuel drains with throttle and boost. An empty tank is a glide, not a kill. There are no flaps and no per-part damage.
+- A gentle touchdown on a runway with the gear down is a landing. Stop on the pavement and the jet is repaired, refueled, and rearmed. A hard hit, gear up, or a touchdown off the pavement is still a crash. Bandits can shoot you on the ground.
+- The coast is a wrapping **19,200 m × 19,200 m** torus. Leave one side and you come back on the other. Eight strips are spread along it. The ground you see is a patch that follows the jet, so the draw stays small.
 - Sound is procedural WebAudio only.
 - The tower and the river bridge stop you. Most other scenery does not.
 - The mouse aims only after a click. The keyboard flies either way.
-- No multiplayer and no campaign.
+- No campaign. Rooms are free-for-all on this same coast.

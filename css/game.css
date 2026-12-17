@@ -476,7 +476,7 @@ button.swatch[aria-pressed="true"] {
   transform: translate(-50%, -50%);
 }
 
-#edge {
+#edge, #strip-edge {
   position: absolute;
   width: 0;
   height: 0;
@@ -485,6 +485,47 @@ button.swatch[aria-pressed="true"] {
   border-bottom: 14px solid var(--brass);
   transform: translate(-50%, -50%);
 }
+
+#strip-edge { border-bottom-color: var(--sand); }
+
+#nav {
+  position: absolute;
+  left: 26px;
+  bottom: 128px;
+  color: var(--brass);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  background: var(--field);
+  padding: 4px 8px;
+  border-left: 4px solid var(--brass);
+}
+
+#nav:empty { display: none; }
+
+#service {
+  position: absolute;
+  left: 50%;
+  bottom: 156px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--field);
+  color: var(--ink);
+  border-left: 4px solid var(--brass);
+  padding: 6px 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+#service i {
+  display: block;
+  width: 0;
+  height: 8px;
+  background: var(--brass);
+}
+
+#fuel.dry, #gear.up { color: var(--signal); }
 
 #tele {
   position: absolute;

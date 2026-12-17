@@ -127,6 +127,26 @@ export function createUI(onAction) {
     const flares = document.querySelector("#flares");
     flares.textContent = h.god ? "INF" : String(h.flares ?? 0);
     flares.classList.toggle("dry", !h.god && (h.flares ?? 0) <= 0);
+    const fuel = document.querySelector("#fuel");
+    if (fuel) {
+      const pct = Math.round((h.fuel ?? 1) * 100);
+      fuel.textContent = h.god ? "INF" : String(pct);
+      fuel.classList.toggle("dry", !h.god && pct <= 12);
+    }
+    const gear = document.querySelector("#gear");
+    if (gear) {
+      gear.textContent = h.gearDown === false ? "UP" : "DOWN";
+      gear.classList.toggle("up", h.gearDown === false);
+    }
+    const service = document.querySelector("#service");
+    if (service) {
+      const on = (h.service || 0) > 0 && (h.service || 0) < 1;
+      service.classList.toggle("hidden", !on);
+      const bar = service.querySelector("i");
+      if (bar) bar.style.width = Math.round((h.service || 0) * 84) + "px";
+    }
+    const nav = document.querySelector("#nav");
+    if (nav) nav.textContent = h.nav || "";
     text("#hud-wave", "WAVE  " + (h.wave || 1));
     text("#dmg", h.health <= 20 ? "CRITICAL" : h.health <= 45 ? "DAMAGE" : "");
     document.querySelector("#warn").classList.toggle("hidden", !h.warn);
@@ -143,6 +163,7 @@ export function createUI(onAction) {
     place("#trackbox", h.track);
     place("#lead", h.lead);
     place("#edge", h.edge);
+    place("#strip-edge", h.stripEdge);
     const track = document.querySelector("#trackbox");
     track.classList.toggle("on", !!h.locked);
     if (h.track && h.track.show) track.querySelector("span").textContent = h.track.label;
@@ -431,6 +452,10 @@ function drawRadar(ctx, heading, blips) {
       ctx.fillRect(x - s, y - s, s * 2, s * 2);
     } else if (blip.k === "bandit") {
       ctx.fillRect(x - s, y - s, s * 2, s * 2);
+    } else if (blip.k === "strip") {
+      ctx.fillStyle = brass;
+      ctx.fillRect(x - 1, y - 5, 2, 10);
+      ctx.fillRect(x - 5, y - 1, 10, 2);
     } else {
       ctx.strokeStyle = brass;
       ctx.strokeRect(x - s, y - s, s * 2, s * 2);

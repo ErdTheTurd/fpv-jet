@@ -33,7 +33,10 @@ import {
   GEAR,
   PYLONS,
   SPAWN,
+  STRIPS,
   TOWER,
+  nearestStrip,
+  onRunway,
   bridgeSpec,
   surfaceY,
   terrainHeight,
@@ -60,6 +63,7 @@ const REASON = {
   FLAK: "FLAK",
   MISSILE: "MISSILE",
   RAM: "COLLISION",
+  GEAR: "GEAR UP",
   STRUCTURE: "STRUCTURE",
 };
 
@@ -192,7 +196,13 @@ export class Game {
     this.fpvRoot = new THREE.Group();
     this.jetRoot.add(this.exterior);
     this.jetRoot.add(this.fpvRoot);
+    this.gear = makeGear(this.mats);
+    this.jetRoot.add(this.gear);
     this.scene.add(this.jetRoot);
+    this.servicing = false;
+    this.serviceT = 0;
+    this.serviceFrom = null;
+    this.divertStrip = null;
     this.muzzle = painted(0.2, 0.2, 0.5, PALETTE.signal, this.mats.unlit);
     this.muzzle.position.set(0, 0.2, -3.6);
     this.muzzle.visible = false;
@@ -427,6 +437,7 @@ export class Game {
     p.missiles = MISSILES;
     p.flares = FLARES;
     p.boostTank = 1;
+    p.fuel = 1;
     this.hurt = 0;
   }
 
@@ -470,6 +481,7 @@ export class Game {
     if (e.code === "KeyR") this.requestReload();
     if (e.code === "KeyM") this.toggleMute();
     if (e.code === "KeyV" && !e.repeat) this.toggleLook();
+    if (e.code === "KeyG" && !e.repeat) this.toggleGear();
   }
 
   handle(action, payload) {
@@ -652,6 +664,7 @@ export class Game {
     this.applyLivery(this.pilot);
     if (kind === "air") this.placeAir();
     else this.placeRunway();
+    this.placeWithFriends();
     if (this.online) {
       if (this.amHost) {
         this.spawnWave();
@@ -792,6 +805,11 @@ export class Game {
     }
 
     const input = this.gather(dt);
+    this.divertStrip = null;
+    if (this.auto && !this.online && !this.god && p.fuel < 0.24 && p.airborne) {
+      this.divertStrip = nearestStrip(p.pos.x, p.pos.z).strip;
+      if (nearestStrip(p.pos.x, p.pos.z).dist < 900) p.gearDown = true;
+    }
     if (this.auto && !this.online) steerAutodrive(this, input, dt);
     else this.autoFire = false;
     this.boosting = input.boosting;
@@ -800,12 +818,23 @@ export class Game {
     else p.boostTank = Math.min(1, p.boostTank + dt * 0.16);
     if (p.flareCd > 0) p.flareCd -= dt;
     if (p.invuln > 0) p.invuln -= dt;
+    if (this.god) p.fuel = 1;
+    else if (p.airborne || p.throttle > 0.05 || input.boosting) {
+      const burn = 0.0032 + p.throttle * 0.0054 + (input.boosting ? 0.018 : 0);
+      p.fuel = Math.max(0, p.fuel - burn * dt);
+    }
+    input.dry = !this.god && p.fuel <= 0;
+    if (input.dry) input.boosting = false;
+    input.gearDown = p.gearDown;
 
     const crash = stepFlight(p, input, dt);
-    if (crash) {
+    if (crash === "LAND") this.say("LAND");
+    else if (crash) {
       if (this.god) this.keepAirborne();
       else this.killPlayer(crash);
     } else if (p.alive && p.speed > 30 && this.hitStructure() && !this.god) this.killPlayer("STRUCTURE");
+    this.updateService(dt);
+    if (this.gear) this.gear.visible = !!p.gearDown;
 
     if (p.alive) {
       if (this.god && !this.online) this.fillGod();
@@ -1405,6 +1434,10 @@ export class Game {
       if (p.airborne && p.speed < 64) hint = "STALL";
       if (p.airborne && agl < 34 && p.vel.y < -6) hint = "TERRAIN";
       if (p.airborne && pitch > 0.45 && agl > 70) hint = "NOSE DOWN";
+      if (!p.gearDown && p.airborne && agl < 90 && p.vel.y < -4) hint = "GEAR";
+      if (p.fuel <= 0 && !this.god) hint = "FLAMEOUT";
+      if (!p.airborne && onRunway(p.pos.x, p.pos.z) && p.speed > 16) hint = "BRAKE";
+      if (this.servicing) hint = "";
     }
     this.scanWarning();
     if (this.warning && p.alive) {
@@ -1485,6 +1518,26 @@ export class Game {
       z: deltaWrap(p.pos.z, SPAWN.z, WORLD_D),
       k: "home",
     });
+    let stripEdge = { show: false };
+    const pad = nearestStrip(p.pos.x, p.pos.z);
+    if (pad.dist > 280) {
+      const mark = { x: pad.strip.x, y: AIR_H + 4, z: pad.strip.z };
+      const view = this.project(mark);
+      if (!view.on) {
+        stripEdge = {
+          show: true,
+          x: view.x,
+          y: view.y,
+          ang: Math.atan2(view.y - this.h * 0.5, view.x - this.w * 0.5) + Math.PI / 2,
+        };
+      }
+    }
+    for (const strip of STRIPS) {
+      const dx = deltaWrap(p.pos.x, strip.x, WORLD_W);
+      const dz = deltaWrap(p.pos.z, strip.z, WORLD_D);
+      if (Math.hypot(dx, dz) > 2200) continue;
+      blips.push({ x: dx, z: dz, k: "strip" });
+    }
     const toastOn = this.toast && this.toastAge < 2;
     this.ui.hud({
       show: p.alive || (this.online && this.mode === "play"),
@@ -1519,11 +1572,16 @@ export class Game {
       track,
       lead,
       edge,
+      stripEdge,
       hint,
       toast: toastOn ? this.toast : "",
       toastAlpha: toastOn ? 1 - this.toastAge / 2 : 0,
       hurt: Math.max(this.hurt, p.health < 30 && p.alive ? 0.45 : 0),
       blips,
+      fuel: this.god ? 1 : p.fuel,
+      gearDown: p.gearDown,
+      service: this.servicing ? Math.min(1, this.serviceT / 4.2) : 0,
+      nav: this.navText(p),
     });
     this.paintBoard();
     this.paintCallers();
@@ -2071,6 +2129,8 @@ export class Game {
         disposeObj(remote.mesh);
       }
       remote.mesh = kiteMeshes(pilot, "exterior", this.mats);
+      remote.gear = makeGear(this.mats);
+      remote.mesh.add(remote.gear);
       remote.mesh.visible = false;
       this.scene.add(remote.mesh);
       remote.pilotKey = key;
@@ -2115,6 +2175,8 @@ export class Game {
     remote.alive = !!msg.a;
     remote.hp = msg.h | 0;
     remote.invuln = !!msg.u;
+    if (msg.g != null) remote.gearDown = !!msg.g;
+    remote.service = !!msg.sv;
   }
 
   stepRemotes() {
@@ -2157,6 +2219,7 @@ export class Game {
       remote.mesh.position.copy(B);
       remote.mesh.quaternion.copy(remote.quat);
       remote.mesh.visible = true;
+      if (remote.gear) remote.gear.visible = remote.gearDown !== false;
     }
   }
 
@@ -2172,10 +2235,12 @@ export class Game {
       p: [round1(p.pos.x), round1(p.pos.y), round1(p.pos.z)],
       q: [round3(q[0]), round3(q[1]), round3(q[2]), round3(q[3])],
       v: [round1(p.vel.x), round1(p.vel.y), round1(p.vel.z)],
-      h: Math.round(p.health),
-      a: p.alive ? 1 : 0,
-      u: p.invuln > 0 ? 1 : 0,
-    };
+        h: Math.round(p.health),
+        a: p.alive ? 1 : 0,
+        u: p.invuln > 0 ? 1 : 0,
+        g: p.gearDown ? 1 : 0,
+        sv: this.servicing ? 1 : 0,
+      };
     if (this.amHost) {
       payload.bots = this.enemies.map((e) => {
         const eq = e.quat.toArray();
@@ -2377,6 +2442,104 @@ export class Game {
     }
   }
 
+  toggleGear() {
+    const p = this.player;
+    if (!p.alive || this.mode !== "play") return;
+    if (!p.airborne) {
+      p.gearDown = true;
+      this.say("GEAR DOWN");
+      return;
+    }
+    p.gearDown = !p.gearDown;
+    this.say(p.gearDown ? "GEAR DOWN" : "GEAR UP");
+  }
+
+  updateService(dt) {
+    const p = this.player;
+    const parked = p.alive && !p.airborne && onRunway(p.pos.x, p.pos.z) && p.gearDown && p.speed < 14;
+    const needs = p.health < 99.5 || p.fuel < 0.995 || p.missiles < MISSILES || p.flares < FLARES || p.mag < MAG;
+    if (!parked || !needs) {
+      if (this.servicing && this.serviceT >= 4.2) this.say("READY");
+      this.servicing = false;
+      return;
+    }
+    if (!this.servicing) {
+      this.servicing = true;
+      this.serviceT = 0;
+      this.serviceFrom = {
+        health: p.health,
+        fuel: p.fuel,
+        missiles: p.missiles,
+        flares: p.flares,
+        mag: p.mag,
+      };
+      this.say("SERVICE");
+    }
+    this.serviceT += dt;
+    const u = Math.min(1, this.serviceT / 4.2);
+    const from = this.serviceFrom;
+    p.health = from.health + (100 - from.health) * u;
+    if (!this.god) p.fuel = from.fuel + (1 - from.fuel) * u;
+    p.missiles = Math.min(MISSILES, Math.round(from.missiles + (MISSILES - from.missiles) * u));
+    p.flares = Math.min(FLARES, Math.round(from.flares + (FLARES - from.flares) * u));
+    p.mag = Math.min(MAG, Math.round(from.mag + (MAG - from.mag) * u));
+    if (u >= 1) {
+      p.reserve = RESERVE;
+      p.reload = 0;
+      p.health = 100;
+      if (!this.god) p.fuel = 1;
+      this.servicing = false;
+      this.serviceT = 4.2;
+      this.say("READY");
+    }
+  }
+
+  placeWithFriends() {
+    if (!this.online) return;
+    let nearest = null;
+    let best = 1e9;
+    for (const remote of this.remotes.values()) {
+      if (!remote.alive || remote.buf.length === 0) continue;
+      const d = dist3Wrap(remote.pos, this.player.pos);
+      if (d < best) {
+        best = d;
+        nearest = remote;
+      }
+    }
+    if (!nearest) return;
+    const ang = Math.random() * Math.PI * 2;
+    const p = this.player;
+    p.pos.set(
+      nearest.pos.x + Math.cos(ang) * 120,
+      Math.max(surfaceY(nearest.pos.x, nearest.pos.z) + 50, nearest.pos.y + 16),
+      nearest.pos.z + Math.sin(ang) * 120,
+    );
+    wrapVec3XZ(p.pos);
+    p.quat.copy(nearest.quat);
+    p.airborne = true;
+    p.clearOfGround = true;
+    p.speed = 130;
+    p.throttle = 0.72;
+    p.gearDown = true;
+    bodyAxes(p.quat, A, B, C);
+    p.vel.copy(A).multiplyScalar(p.speed);
+  }
+
+  navText(p) {
+    const pad = nearestStrip(p.pos.x, p.pos.z);
+    const parts = ["STRIP  " + (pad.dist / 1000).toFixed(1)];
+    if (this.online) {
+      let best = Infinity;
+      for (const remote of this.remotes.values()) {
+        if (!remote.alive) continue;
+        const d = dist3Wrap(remote.pos, p.pos);
+        if (d < best) best = d;
+      }
+      if (best < 1e8) parts.push("WING  " + (best / 1000).toFixed(1));
+    }
+    return parts.join("   ");
+  }
+
   respawnOnline() {
     const p = this.player;
     const ang = Math.random() * Math.PI * 2;
@@ -2441,6 +2604,26 @@ export class Game {
     }
     this.ui.callers(tags);
   }
+}
+
+function makeGear(mats) {
+  const group = new THREE.Group();
+  const legGeo = new THREE.BoxGeometry(0.12, 0.62, 0.12);
+  const wheelGeo = new THREE.BoxGeometry(0.2, 0.16, 0.3);
+  const leg = (x, z) => {
+    const strut = new THREE.Mesh(legGeo, mats.unlit);
+    strut.position.set(x, -0.28, z);
+    assignRole(strut, "unlit", SHADOW.none);
+    group.add(strut);
+    const wheel = new THREE.Mesh(wheelGeo, mats.unlit);
+    wheel.position.set(x, -0.62, z);
+    assignRole(wheel, "unlit", SHADOW.none);
+    group.add(wheel);
+  };
+  leg(-0.72, 0.35);
+  leg(0.72, 0.35);
+  leg(0, -1.35);
+  return group;
 }
 
 function round1(n) {

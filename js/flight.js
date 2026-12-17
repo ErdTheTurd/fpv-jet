@@ -4,7 +4,8 @@ import { wrapVec3XZ } from "./wrap.js";
 import {
   AIR_H,
   GEAR,
-  onAirfield,
+  onPad,
+  onRunway,
   overSea,
   surfaceY,
 } from "./terrain.js";
@@ -45,6 +46,8 @@ export function createPlayer() {
     flares: FLARES,
     flareCd: 0,
     fireCd: 0,
+    fuel: 1,
+    gearDown: true,
   };
 }
 
@@ -59,6 +62,8 @@ export function refill(p, invuln) {
   p.flareCd = 0;
   p.fireCd = 0;
   p.boostTank = 1;
+  p.fuel = 1;
+  p.gearDown = true;
   p.invuln = invuln;
   p.alive = true;
 }
@@ -120,10 +125,11 @@ export function stepFlight(p, input, dt) {
     if (steep > 0.5) p.speed = Math.max(55, p.speed - (steep - 0.5) * 8 * dt);
   }
 
-  let want = 62 + p.throttle * 128;
-  if (!p.airborne) want = p.throttle * 108;
-  if (input.boosting && p.airborne) want += 78;
-  if (input.brake) want = Math.min(want, p.airborne ? 70 : 0);
+  const dry = !!input.dry;
+  let want = dry ? (p.airborne ? 48 : 0) : 62 + p.throttle * 128;
+  if (!p.airborne && !dry) want = p.throttle * 108;
+  if (input.boosting && p.airborne && !dry) want += 78;
+  if (input.brake || dry) want = Math.min(want, p.airborne ? (dry ? 48 : 70) : 0);
   const accel = input.brake ? 70 : input.boosting ? 62 : 48;
   if (p.speed < want) p.speed = Math.min(want, p.speed + accel * dt);
   else p.speed = Math.max(want, p.speed - (input.brake ? 64 : 22) * dt);
@@ -140,7 +146,7 @@ export function stepFlight(p, input, dt) {
   bodyAxes(p.quat, _f, _u, _r);
   const pitch = Math.asin(clamp(_f.y, -1, 1));
 
-  if (!p.airborne && onAirfield(p.pos.x, p.pos.z) && p.speed > 76 && pitch > 0.15) {
+  if (!p.airborne && onPad(p.pos.x, p.pos.z) && p.speed > 76 && pitch > 0.15 && input.gearDown !== false) {
     p.airborne = true;
     p.clearOfGround = false;
   }
@@ -150,9 +156,11 @@ export function stepFlight(p, input, dt) {
     p.vel.set((_f.x / flat) * p.speed, 0, (_f.z / flat) * p.speed);
   } else {
     p.vel.copy(_f).multiplyScalar(p.speed);
-    const stallSink = p.speed < 62 ? (62 - p.speed) * 0.5 : 0;
+    let stallSink = p.speed < 62 ? (62 - p.speed) * 0.5 : 0;
     const bank = Math.abs(Math.atan2(-_r.y, Math.max(0.15, _u.y)));
     const bankSink = Math.max(0, 1 - Math.cos(bank)) * 16;
+    const aglNow = p.pos.y - surfaceY(p.pos.x, p.pos.z);
+    if (input.gearDown !== false && aglNow < 28 && onRunway(p.pos.x, p.pos.z)) stallSink *= 0.12;
     p.vel.y -= stallSink + bankSink;
   }
 
@@ -167,42 +175,45 @@ export function stepFlight(p, input, dt) {
 
   const surface = surfaceY(p.pos.x, p.pos.z);
   const sea = overSea(p.pos.x, p.pos.z);
-  const field = onAirfield(p.pos.x, p.pos.z) && !sea;
+  const pad = onPad(p.pos.x, p.pos.z) && !sea;
+  const strip = onRunway(p.pos.x, p.pos.z);
+  const gear = input.gearDown === false ? 0.32 : GEAR;
 
   if (!p.airborne) {
-    if (field) {
-      p.pos.y = AIR_H + GEAR;
+    if (pad) {
+      p.pos.y = AIR_H + gear;
       p.vel.y = 0;
+      if (input.gearDown === false && p.speed > 16) return "GEAR";
       return null;
     }
-    if (sea || p.speed > 44) return sea ? "SEA" : "GROUND";
-    p.pos.y = surface + GEAR;
+    if (sea || p.speed > 36) return sea ? "SEA" : "GROUND";
+    p.pos.y = surface + gear;
     p.vel.y = 0;
     return null;
   }
 
   if (!p.clearOfGround) {
-    if (p.pos.y < surface + GEAR) p.pos.y = surface + GEAR;
-    if (p.pos.y > surface + GEAR + 1.6) p.clearOfGround = true;
-    if (!field && (sea || p.pos.y <= surface + GEAR + 0.05)) return sea ? "SEA" : "GROUND";
+    if (p.pos.y < surface + gear) p.pos.y = surface + gear;
+    if (p.pos.y > surface + gear + 1.6) p.clearOfGround = true;
+    if (!pad && (sea || p.pos.y <= surface + gear + 0.05)) return sea ? "SEA" : "GROUND";
     return null;
   }
 
-  if (p.pos.y <= surface + GEAR) {
+  if (p.pos.y <= surface + gear) {
     bodyAxes(p.quat, _f, _u, _r);
     const bank = Math.abs(Math.atan2(-_r.y, Math.max(0.15, _u.y)));
-    const gentle = p.vel.y > -22 && bank < 0.7 && Math.abs(pitch) < 0.62 && p.speed < 188;
-    if (field && gentle) {
+    const gentle = p.vel.y > -14 && bank < 0.42 && Math.abs(pitch) < 0.36 && p.speed < 78;
+    if (strip && gentle && input.gearDown !== false) {
       p.airborne = false;
       p.clearOfGround = false;
       const sink = p.vel.y;
-      p.pos.y = AIR_H + GEAR;
+      p.pos.y = AIR_H + gear;
       p.vel.y = 0;
-      if (sink < -8) p.speed *= 0.92;
-      return null;
+      if (sink < -6) p.speed *= 0.9;
+      return "LAND";
     }
     p.pos.y = surface + 1;
-    return sea ? "SEA" : "GROUND";
+    return sea ? "SEA" : input.gearDown === false && strip ? "GEAR" : "GROUND";
   }
   return null;
 }

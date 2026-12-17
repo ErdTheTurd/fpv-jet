@@ -1,6 +1,6 @@
 /** Torus world size (meters). Height and props tile at this period. */
-export const WORLD_W = 3200;
-export const WORLD_D = 3200;
+export const WORLD_W = 19200;
+export const WORLD_D = 19200;
 
 /** @deprecated Hard edges removed — kept so old imports do not break. */
 export const MAP_LIMIT = WORLD_W * 0.5;
