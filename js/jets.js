@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { BOX, CYL, Painter, compose } from "./geom.js";
-import { PALETTE, SUIT } from "./palette.js";
-import { livery, sanitizePilot } from "./pilot.js";
+import { PALETTE } from "./palette.js";
+import { livery } from "./pilot.js";
 import { assignRole, SHADOW } from "./style.js";
 
 export const EYE = new THREE.Vector3(0, 0.78, -0.95);
@@ -109,14 +109,6 @@ export function buildKite(pilot, view) {
       { x: 0, y: 0.12, z: -2.2, rx: 0.02, ry: 0.012 },
       { x: 0, y: 0.07, z: -3.2, rx: 0.012, ry: 0.008 },
     ], 4, PALETTE.field, true, "z");
-    lit.loft([
-      { x: -0.2, y: 0.2, z: -1.7, rx: 0.02, ry: 0.08 },
-      { x: -0.55, y: 0.16, z: -2.15, rx: 0.015, ry: 0.1 },
-    ], 4, PALETTE.slate, true, "z");
-    lit.loft([
-      { x: 0.2, y: 0.2, z: -1.7, rx: 0.02, ry: 0.08 },
-      { x: 0.55, y: 0.16, z: -2.15, rx: 0.015, ry: 0.1 },
-    ], 4, PALETTE.slate, true, "z");
   }
 
   return { lit: lit.geometry(), unlit: unlit.geometry(), canopy: canopy.geometry() };
@@ -224,10 +216,7 @@ export function buildPylon(mats) {
   return { group, dish };
 }
 
-export function buildRig(pilot, mats) {
-  const p = sanitizePilot(pilot);
-  const suit = SUIT[p.suit].hex;
-  const glove = PALETTE.rockDark;
+export function buildRig(_pilot, mats) {
   const lit = new Painter();
   const unlit = new Painter();
   const group = new THREE.Group();
@@ -246,40 +235,18 @@ export function buildRig(pilot, mats) {
       { x: side * 0.28, y: -0.02, z: -0.55, rx: 0.02, ry: 0.016 },
       { x: side * 0.3, y: -0.1, z: -0.42, rx: 0.018, ry: 0.02 },
       { x: side * 0.26, y: -0.16, z: -0.34, rx: 0.016, ry: 0.014 },
+      { x: side * 0.11, y: -0.17, z: -0.47, rx: 0.018, ry: 0.016 },
     ], 4, frame, true, "z");
-    for (let k = 0; k < 3; k++) {
-      lit.add(BOX, compose(side * 0.3, -0.04 + k * 0.04, -0.5, 0.01, 0.01, 0.01), PALETTE.hullDeep);
-    }
   }
 
-  // Low center panel and a glare shield. Hands sit in front of it.
+  // Center panel. The bow rails end in its top corners.
   lit.add(BOX, compose(0.02, -0.18, -0.46, 0.22, 0.055, 0.06), frame);
   lit.add(BOX, compose(0.02, -0.175, -0.425, 0.06, 0.03, 0.012), PALETTE.field);
-  lit.loft([
-    { x: 0, y: -0.12, z: -0.38, rx: 0.18, ry: 0.01 },
-    { x: 0, y: -0.15, z: -0.52, rx: 0.14, ry: 0.016 },
-  ], 4, PALETTE.hullDeep, true, "z");
   for (const gx of [-0.06, 0.02, 0.1]) {
     lit.add(CYL, compose(gx, -0.175, -0.42, 0.028, 0.01, 0.028, Math.PI / 2, 0, 0), PALETTE.field);
     unlit.add(BOX, compose(gx, -0.17, -0.412, 0.004, 0.016, 0.006), PALETTE.sand);
   }
   unlit.add(BOX, compose(0.1, -0.166, -0.412, 0.014, 0.007, 0.006), PALETTE.signal);
-  lit.add(BOX, compose(-0.22, -0.04, -0.5, 0.04, 0.02, 0.05), PALETTE.sandDeep);
-
-  for (let i = 0; i < arch.length; i += 2) {
-    lit.add(BOX, compose(arch[i][0], arch[i][1], -0.54, 0.012, 0.012, 0.012), PALETTE.hullDeep);
-  }
-
-  lit.loft([
-    { x: 0.1, y: -0.26, z: -0.34, rx: 0.012, ry: 0.012 },
-    { x: 0.1, y: -0.12, z: -0.32, rx: 0.014, ry: 0.014 },
-  ], 6, PALETTE.field, true, "y");
-  gloveOn(lit, 0.1, -0.1, -0.3, suit, glove, 1);
-  lit.loft([
-    { x: -0.2, y: -0.2, z: -0.48, rx: 0.012, ry: 0.018 },
-    { x: -0.18, y: -0.12, z: -0.34, rx: 0.014, ry: 0.014 },
-  ], 5, PALETTE.hullDeep, true, "z");
-  gloveOn(lit, -0.18, -0.1, -0.3, suit, glove, -1);
 
   group.add(part(lit.geometry(), mats.lit, "lit", SHADOW.none));
   group.add(part(unlit.geometry(), mats.unlit, "unlit", SHADOW.none));
@@ -287,16 +254,4 @@ export function buildRig(pilot, mats) {
     obj.frustumCulled = false;
   });
   return group;
-}
-
-function gloveOn(painter, x, y, z, suit, glove, side) {
-  painter.loft([
-    { x: x - side * 0.02, y: y - 0.06, z: z + 0.04, rx: 0.02, rz: 0.018 },
-    { x, y: y - 0.01, z, rx: 0.024, rz: 0.02 },
-  ], 5, suit, true, "y");
-  painter.loft([
-    { x, y, z, rx: 0.026, rz: 0.02 },
-    { x: x + side * 0.008, y: y + 0.008, z: z - 0.028, rx: 0.02, rz: 0.014 },
-  ], 5, glove, true, "z");
-  painter.add(BOX, compose(x + side * 0.02, y + 0.01, z - 0.008, 0.014, 0.014, 0.022), glove);
 }
