@@ -43,6 +43,26 @@
       </div>
     </section>
 
+    <aside id="roombox">
+      <p class="kicker">ROOM</p>
+      <div id="room-idle">
+        <button class="act" type="button" data-act="room-make">CREATE ROOM</button>
+        <label class="field">CODE
+          <input id="room-code" type="text" maxlength="4" spellcheck="false" autocomplete="off" aria-label="Room code">
+        </label>
+        <button class="act" type="button" data-act="room-join">JOIN</button>
+        <p class="aside">SOLO IF YOU SKIP THIS.</p>
+      </div>
+      <div id="room-live" class="hidden">
+        <p class="room-code" id="room-name"></p>
+        <p class="meta" id="room-count"></p>
+        <ul id="room-pilots"></ul>
+        <button class="act" type="button" data-act="room-leave">LEAVE</button>
+        <p class="aside">SAME CODE. SAME SKY.</p>
+      </div>
+      <p class="meta" id="room-error"></p>
+    </aside>
+
     <section id="creator" class="hidden">
       <div class="plate">
         <p class="kicker">PILOT</p>
@@ -171,6 +191,12 @@
       <div id="hint"></div>
       <div id="toast"></div>
       <div id="hurt"></div>
+      <div id="board" class="hidden">
+        <b id="board-code"></b>
+        <span>K / D</span>
+        <ul id="board-list"></ul>
+      </div>
+      <div id="callers"></div>
     </div>
 
     <div id="death" class="hidden">

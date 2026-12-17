@@ -179,7 +179,96 @@ export function createUI(onAction) {
     }
   }
 
-  return { fill, setMode, hud, readForm, syncLook, cheats, command, flash };
+  const roomCodeInput = document.querySelector("#room-code");
+  if (roomCodeInput) {
+    roomCodeInput.addEventListener("input", () => {
+      const next = roomCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+      if (next !== roomCodeInput.value) roomCodeInput.value = next;
+    });
+    roomCodeInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onAction("room-join");
+      }
+    });
+  }
+
+  function roomCodeValue() {
+    return roomCodeInput ? roomCodeInput.value : "";
+  }
+
+  function showRoom(on) {
+    const el = document.getElementById("roombox");
+    if (el) el.classList.toggle("hidden", !on);
+  }
+
+  function setRoom(state) {
+    const idle = document.getElementById("room-idle");
+    const live = document.getElementById("room-live");
+    const err = document.getElementById("room-error");
+    if (!idle || !live) return;
+    const waiting = state.phase === "wait";
+    const inside = state.phase === "in";
+    idle.classList.toggle("hidden", inside || waiting);
+    live.classList.toggle("hidden", !inside && !waiting);
+    text("#room-name", waiting ? "LINKING" : (state.code || ""));
+    const pilots = state.pilots || [];
+    text("#room-count", waiting ? "" : pilots.length ? pilots.length + (pilots.length === 1 ? " PILOT" : " PILOTS") : "");
+    const list = document.getElementById("room-pilots");
+    if (list) {
+      list.replaceChildren();
+      for (const pilot of pilots) {
+        const li = document.createElement("li");
+        li.textContent = pilot.callsign || "PILOT";
+        list.appendChild(li);
+      }
+    }
+    if (err) err.textContent = state.error || "";
+    if (state.phase === "idle" && roomCodeInput && state.code) roomCodeInput.value = state.code;
+  }
+
+  function board(on, rows, code) {
+    const el = document.getElementById("board");
+    if (!el) return;
+    el.classList.toggle("hidden", !on);
+    if (!on) return;
+    text("#board-code", code || "");
+    const list = document.getElementById("board-list");
+    list.replaceChildren();
+    for (const row of rows) {
+      const li = document.createElement("li");
+      if (row.me) li.className = "me";
+      const name = document.createElement("span");
+      name.textContent = row.name;
+      const score = document.createElement("b");
+      score.textContent = row.k + "  " + row.d;
+      li.append(name, score);
+      list.appendChild(li);
+    }
+  }
+
+  function callers(tags) {
+    const host = document.getElementById("callers");
+    if (!host) return;
+    const keep = new Set();
+    for (const tag of tags) {
+      keep.add(tag.id);
+      let el = host.querySelector("[data-id='" + tag.id + "']");
+      if (!el) {
+        el = document.createElement("b");
+        el.dataset.id = tag.id;
+        host.appendChild(el);
+      }
+      el.textContent = tag.name;
+      el.style.left = tag.x + "px";
+      el.style.top = tag.y + "px";
+    }
+    for (const child of [...host.children]) {
+      if (!keep.has(child.dataset.id)) child.remove();
+    }
+  }
+
+  return { fill, setMode, hud, readForm, syncLook, cheats, command, flash, roomCode: roomCodeValue, showRoom, setRoom, board, callers };
 }
 
 function prepCanvas(canvas, w, h, dpr) {
