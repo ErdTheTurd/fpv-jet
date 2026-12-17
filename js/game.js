@@ -2,7 +2,8 @@ import * as THREE from "../vendor/three/three.module.min.js";
 import { AudioBus } from "./audio.js";
 import { Painter, BOX, compose } from "./geom.js";
 import { BANDIT_NAMES, placeBandit, separate, skillFor, stepBandit, waveCount } from "./ai.js";
-import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, FLARES, MAG, MISSILES } from "./flight.js";
+import { autodriveGun, steerAutodrive } from "./autodrive.js";
+import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, FLARES, MAG, MISSILES, RESERVE } from "./flight.js";
 import { buildLancetGeos, buildPylon, buildRig, kiteMeshes, EYE } from "./jets.js";
 import { PALETTE } from "./palette.js";
 import {
@@ -110,6 +111,15 @@ export class Game {
     this.freezeAi = false;
     this.holdPose = false;
     this.boosting = false;
+    this.cmdOn = false;
+    this.cmd = "";
+    this.ignoreUnlock = false;
+    const params = new URLSearchParams(location.search);
+    this.god = params.get("god") === "1";
+    this.auto = params.get("autodrive") === "1";
+    this.autoFire = false;
+    this.autoTarget = null;
+    this.autoMslCd = 0;
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.bridge = bridgeSpec();
@@ -192,6 +202,7 @@ export class Game {
     this.bind();
     this.resize();
     this.setMode("title");
+    this.syncCheats();
 
     this.viewLock = null;
     this.debug = new URLSearchParams(location.search).has("debug");
@@ -230,6 +241,8 @@ export class Game {
 
   bind() {
     window.addEventListener("resize", () => this.resize());
+    window.addEventListener("keydown", (e) => this.onCommandKey(e), true);
+    window.addEventListener("keyup", (e) => this.onCommandUp(e), true);
     window.addEventListener("keydown", (e) => this.onKey(e, true));
     window.addEventListener("keyup", (e) => this.onKey(e, false));
     window.addEventListener("blur", () => {
@@ -282,9 +295,128 @@ export class Game {
     });
     document.addEventListener("pointerlockchange", () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && this.wasLocked && this.mode === "play" && this.player.alive) this.setMode("pause");
+      const skip = this.cmdOn || this.ignoreUnlock;
+      if (!locked && this.wasLocked && this.mode === "play" && this.player.alive && !skip) this.setMode("pause");
+      this.ignoreUnlock = false;
       this.wasLocked = locked;
     });
+  }
+
+  fieldTarget(e) {
+    const t = e.target;
+    return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+  }
+
+  onCommandKey(e) {
+    if (this.cmdOn) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.typeCmd(e);
+      return;
+    }
+    if (this.fieldTarget(e) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== "/") return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.openCmd();
+  }
+
+  onCommandUp(e) {
+    if (!this.cmdOn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.keys.delete(e.code);
+    if (e.code === "Space") this.firing = false;
+  }
+
+  openCmd() {
+    this.cmdOn = true;
+    this.cmd = "";
+    this.paintCmd();
+  }
+
+  closeCmd() {
+    this.cmdOn = false;
+    this.cmd = "";
+    this.paintCmd();
+  }
+
+  paintCmd() {
+    this.ui.command(this.cmdOn, "/" + this.cmd);
+  }
+
+  typeCmd(e) {
+    if (e.code === "Escape") {
+      if (document.pointerLockElement === this.canvas) this.ignoreUnlock = true;
+      this.closeCmd();
+      return;
+    }
+    if (e.code === "Enter" || e.code === "NumpadEnter") {
+      this.submitCmd();
+      return;
+    }
+    if (e.code === "Backspace") {
+      this.cmd = this.cmd.slice(0, -1);
+      this.paintCmd();
+      return;
+    }
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ch = e.key === "_" ? "-" : e.key;
+    if (!ch || ch.length !== 1 || !/[a-z0-9\- ]/i.test(ch)) return;
+    if (this.cmd.length >= 24) return;
+    this.cmd += ch.toLowerCase();
+    this.paintCmd();
+  }
+
+  submitCmd() {
+    const line = this.cmd.trim().toLowerCase().replace(/\s+/g, "").replace(/^\//, "");
+    this.closeCmd();
+    if (line === "god-mode") this.toggleGod();
+    else if (line === "autodrive") this.toggleAuto();
+    else if (line) this.say("NO CMD");
+  }
+
+  toggleGod() {
+    this.god = !this.god;
+    if (this.god) this.fillGod();
+    this.syncCheats();
+    this.say(this.god ? "GOD MODE" : "GOD OFF");
+  }
+
+  toggleAuto() {
+    this.auto = !this.auto;
+    this.autoFire = false;
+    this.autoTarget = null;
+    this.autoMslCd = 0;
+    this.syncCheats();
+    this.say(this.auto ? "AUTODRIVE" : "AUTO OFF");
+  }
+
+  fillGod() {
+    const p = this.player;
+    p.health = 100;
+    p.mag = MAG;
+    p.reserve = RESERVE;
+    p.reload = 0;
+    p.missiles = MISSILES;
+    p.flares = FLARES;
+    p.boostTank = 1;
+    this.hurt = 0;
+  }
+
+  syncCheats() {
+    this.ui.cheats(this.god, this.auto);
+  }
+
+  keepAirborne() {
+    const p = this.player;
+    const floor = surfaceY(p.pos.x, p.pos.z) + 12;
+    if (p.pos.y < floor) p.pos.y = floor;
+    if (p.vel.y < 14) p.vel.y = 20;
+    rotateBody(p.quat, 0.42, 0, 0);
+    p.speed = Math.max(p.speed, 110);
+    p.airborne = true;
+    p.clearOfGround = true;
   }
 
   onKey(e, down) {
@@ -429,7 +561,9 @@ export class Game {
   }
 
   setMode(mode) {
+    if (mode !== this.mode && this.cmdOn) this.closeCmd();
     this.mode = mode;
+    if (mode === "play") this.ui.flash("");
     if (mode !== "play") {
       this.firing = false;
       this.hideTransient();
@@ -510,7 +644,7 @@ export class Game {
 
   killPlayer(reason) {
     const p = this.player;
-    if (!p.alive) return;
+    if (this.god || !p.alive) return;
     p.alive = false;
     p.health = 0;
     this.firing = false;
@@ -535,6 +669,7 @@ export class Game {
   say(text) {
     this.toast = text;
     this.toastAge = 0;
+    if (this.mode !== "play") this.ui.flash(text);
   }
 
   updatePlay(dt) {
@@ -582,19 +717,28 @@ export class Game {
     }
 
     const input = this.gather(dt);
+    if (this.auto) steerAutodrive(this, input, dt);
+    else this.autoFire = false;
     this.boosting = input.boosting;
-    if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
+    if (this.god) this.fillGod();
+    else if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
     else p.boostTank = Math.min(1, p.boostTank + dt * 0.16);
     if (p.flareCd > 0) p.flareCd -= dt;
     if (p.invuln > 0) p.invuln -= dt;
 
     const crash = stepFlight(p, input, dt);
-    if (crash) this.killPlayer(crash);
-    else if (p.alive && p.speed > 30 && this.hitStructure()) this.killPlayer("STRUCTURE");
+    if (crash) {
+      if (this.god) this.keepAirborne();
+      else this.killPlayer(crash);
+    } else if (p.alive && p.speed > 30 && this.hitStructure() && !this.god) this.killPlayer("STRUCTURE");
 
     if (p.alive) {
+      if (this.god) this.fillGod();
+      this.autoFire = this.auto && autodriveGun(this);
       this.fireGun(dt);
       this.updateLock(dt);
+      if (this.auto) this.autodriveOrdnance(dt);
+      if (this.god) this.fillGod();
       this.stepEnemies(dt, !this.freezeAi);
       this.stepPylons(dt, !this.freezeAi);
       this.resolveRams();
@@ -632,7 +776,7 @@ export class Game {
     if (k.has("KeyS")) p.throttle = Math.max(0, p.throttle - dt * 0.55);
     p.throttle = clamp(p.throttle + this.nudge, 0, 1);
     this.nudge = 0;
-    const boosting = (k.has("ShiftLeft") || k.has("ShiftRight")) && p.boostTank > 0.03 && p.airborne;
+    const boosting = (k.has("ShiftLeft") || k.has("ShiftRight")) && (this.god || p.boostTank > 0.03) && p.airborne;
     return {
       pitchRate,
       rollRate,
@@ -658,12 +802,12 @@ export class Game {
         p.reload = 0;
       }
     }
-    if (!this.firing || p.fireCd > 0) return;
-    if (p.mag <= 0) {
+    if ((!this.firing && !this.autoFire) || p.fireCd > 0) return;
+    if (!this.god && p.mag <= 0) {
       this.requestReload();
       return;
     }
-    p.mag -= 1;
+    if (!this.god) p.mag -= 1;
     p.fireCd = 0.08;
     this.muzzleT = 0.05;
     this.muzzle.visible = true;
@@ -675,11 +819,12 @@ export class Game {
     A.z += (Math.random() - 0.5) * 0.005;
     this.launch("gun", "player", D, A, 880, { inherit: p.vel, dmg: 6, life: 1.15, radius: 6.2 });
     this.audio.cannon();
-    if (p.mag <= 0) this.requestReload();
+    if (!this.god && p.mag <= 0) this.requestReload();
   }
 
   requestReload() {
     const p = this.player;
+    if (this.god) return;
     if (p.reload > 0 || p.mag >= MAG || p.reserve <= 0) return;
     p.reload = 0.8;
   }
@@ -692,12 +837,12 @@ export class Game {
       this.audio.ui();
       return;
     }
-    if (this.player.missiles <= 0) {
+    if (!this.god && this.player.missiles <= 0) {
       this.say("MSL DRY");
       this.audio.ui();
       return;
     }
-    this.player.missiles -= 1;
+    if (!this.god) this.player.missiles -= 1;
     bodyAxes(this.player.quat, A, B, C);
     D.set(0, 0.12, -4.4).applyQuaternion(this.player.quat).add(this.player.pos);
     this.launch("missile", "player", D, A, 170, {
@@ -717,16 +862,38 @@ export class Game {
     if (this.mode !== "play" || !this.player.alive) return;
     const p = this.player;
     if (p.flareCd > 0) return;
-    if (p.flares <= 0) {
+    if (!this.god && p.flares <= 0) {
       this.say("FLR DRY");
       this.audio.ui();
       return;
     }
-    p.flares -= 1;
+    if (!this.god) p.flares -= 1;
     p.flareCd = 0.28;
     const spoofed = this.dropFlares();
     this.audio.flare();
     if (spoofed) this.say("SPOOF");
+  }
+
+  autodriveOrdnance(dt) {
+    const p = this.player;
+    this.autoMslCd = Math.max(0, this.autoMslCd - dt);
+    let inbound = false;
+    for (const pr of this.shots) {
+      if (pr.on && pr.kind === "missile" && pr.team === "enemy" && pr.target === p) {
+        inbound = true;
+        break;
+      }
+    }
+    if (inbound && (this.god || p.flares > 0)) this.tryFlare();
+    if (this.autoMslCd > 0) return;
+    const locked = this.lock && this.lock.alive && this.lock.kind === "jet" && this.lockT >= LOCK_TIME;
+    if (!locked) return;
+    const dist = dist3Wrap(p.pos, this.lock.pos);
+    if (dist < 140 || dist > 1550) return;
+    if (!this.god && p.missiles <= 0) return;
+    const before = p.missiles;
+    this.tryMissile();
+    if (this.god || p.missiles < before) this.autoMslCd = 1.45;
   }
 
   updateLock(dt) {
@@ -979,7 +1146,7 @@ export class Game {
   damage(ent, amount, cause) {
     if (!ent || !ent.alive) return;
     if (ent === this.player) {
-      if (this.player.invuln > 0) return;
+      if (this.god || this.player.invuln > 0) return;
       this.player.health -= amount;
       this.hurt = 1;
       this.shake = 1;
@@ -1208,6 +1375,7 @@ export class Game {
       reload: p.reload,
       missiles: p.missiles,
       flares: p.flares,
+      god: this.god,
       warn: !!(this.warning && p.alive),
       hitMark: this.hitMark,
       tracking: seeking,
