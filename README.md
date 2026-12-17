@@ -28,6 +28,8 @@ The seat is saved in `localStorage` (`fpvjet.pilot.v1`). Wing stripes use the pa
 
 Esc holds the sortie and lists the controls. M mutes the engine. V swaps the picture between Full 3D and Retro, and the title and hold screens have the same switch. The choice is saved in `localStorage` (`fpvjet.look.v1`).
 
+`/` opens a command line. `/god-mode` then Enter toggles god mode: no damage, and cannon ammo, missiles, flares, and boost do not run out. `/autodrive` then Enter toggles an autopilot that flies the jet and shoots. Esc closes the line without running a command. `?god=1` and `?autodrive=1` start with those on. The two can be used together.
+
 ## Controls
 
 | Input | Action |
@@ -45,6 +47,8 @@ Esc holds the sortie and lists the controls. M mutes the engine. V swaps the pic
 | Esc | Hold |
 | M | Mute |
 | V | Full 3D / Retro |
+| / then god-mode, Enter | God mode |
+| / then autodrive, Enter | Autopilot |
 
 Attitude holds when you stop moving the mouse. A bank turns the jet. Level the wings to fly straight.
 

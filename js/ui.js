@@ -115,7 +115,7 @@ export function createUI(onAction) {
     text("#alt", String(h.alt));
     text("#agl", String(h.agl));
     text("#vsi", (h.vsi > 0 ? "+" : "") + h.vsi);
-    text("#gun", h.reload > 0 ? "CYCLING" : h.mag + " / " + h.reserve);
+    text("#gun", h.god ? "INF" : h.reload > 0 ? "CYCLING" : h.mag + " / " + h.reserve);
     const hp = document.querySelector("#hp");
     hp.classList.toggle("low", h.health <= 35);
     hp.classList.toggle("mid", h.health > 35 && h.health <= 65);
@@ -123,10 +123,10 @@ export function createUI(onAction) {
     document.querySelector("#throttle i").style.height = Math.round(h.throttle * 100) + "%";
     document.querySelector("#boost i").style.height = Math.round(h.boost * 100) + "%";
     const pips = document.querySelectorAll("#pips b");
-    pips.forEach((pip, i) => pip.classList.toggle("on", i < h.missiles));
+    pips.forEach((pip, i) => pip.classList.toggle("on", !!h.god || i < h.missiles));
     const flares = document.querySelector("#flares");
-    flares.textContent = String(h.flares ?? 0);
-    flares.classList.toggle("dry", (h.flares ?? 0) <= 0);
+    flares.textContent = h.god ? "INF" : String(h.flares ?? 0);
+    flares.classList.toggle("dry", !h.god && (h.flares ?? 0) <= 0);
     text("#hud-wave", "WAVE  " + (h.wave || 1));
     text("#dmg", h.health <= 20 ? "CRITICAL" : h.health <= 45 ? "DAMAGE" : "");
     document.querySelector("#warn").classList.toggle("hidden", !h.warn);
@@ -155,7 +155,31 @@ export function createUI(onAction) {
     drawRadar(radarCtx, h.heading, h.blips);
   }
 
-  return { fill, setMode, hud, readForm, syncLook };
+  function cheats(god, auto) {
+    show("god", !!god);
+    show("auto", !!auto);
+  }
+
+  function command(open, text) {
+    const el = document.getElementById("cmd");
+    el.classList.toggle("hidden", !open);
+    if (open) document.getElementById("cmd-line").textContent = text;
+  }
+
+  function flash(text) {
+    const el = document.getElementById("note");
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+    clearTimeout(flash.timer);
+    if (text) {
+      flash.timer = setTimeout(() => {
+        el.textContent = "";
+        el.classList.add("hidden");
+      }, 1700);
+    }
+  }
+
+  return { fill, setMode, hud, readForm, syncLook, cheats, command, flash };
 }
 
 function prepCanvas(canvas, w, h, dpr) {
