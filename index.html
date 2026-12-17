@@ -33,6 +33,7 @@
           <li><b>W S</b><span>THROTTLE</span></li>
           <li><b>SPACE</b><span>CANNON</span></li>
           <li><b>F</b><span>MISSILE</span></li>
+          <li><b>X</b><span>FLARE</span></li>
           <li><b>ESC</b><span>HOLD</span></li>
           <li><b>V</b><span>STYLE</span></li>
         </ul>
@@ -113,6 +114,7 @@
           <li><b>C</b><span>BRAKE</span></li>
           <li><b>SPACE / LMB</b><span>CANNON</span></li>
           <li><b>F / RMB</b><span>MISSILE</span></li>
+          <li><b>X</b><span>FLARE</span></li>
           <li><b>R</b><span>RELOAD</span></li>
           <li><b>ESC</b><span>HOLD</span></li>
           <li><b>M</b><span>MUTE</span></li>
@@ -126,10 +128,11 @@
       <canvas id="tape" width="420" height="44"></canvas>
       <div id="hdg"><b id="hdg-num">000</b><em id="hdg-card">N</em></div>
       <div id="ident"><span id="hud-call">MARLIN</span><span>KITE-4</span></div>
-      <div id="scoreblock"><b id="hud-score">0</b><span id="hud-best">BEST 0</span></div>
+      <div id="scoreblock"><b id="hud-score">0</b><span id="hud-wave">WAVE 1</span><span id="hud-best">BEST 0</span></div>
       <div id="cross"><span></span><span></span><span></span><span></span></div>
       <div id="lockmeter"><i></i></div>
       <div id="locktext"></div>
+      <div id="warn" class="hidden">MISSILE</div>
       <div id="trackbox" class="hidden"><i></i><i></i><i></i><i></i><span></span></div>
       <div id="lead" class="hidden"></div>
       <div id="edge" class="hidden"></div>
@@ -155,8 +158,11 @@
         <div id="gun">36 / 180</div>
         <em>MSL</em>
         <div id="pips"><b></b><b></b><b></b><b></b></div>
+        <em>FLR</em>
+        <div id="flares">8</div>
         <em>HP</em>
         <div id="hp"><i></i></div>
+        <div id="dmg"></div>
       </div>
       <div id="hint"></div>
       <div id="toast"></div>
@@ -169,7 +175,13 @@
         <h2 id="death-call">MARLIN</h2>
         <p class="meta" id="death-reason">TERRAIN</p>
         <p class="meta" id="death-score">SCORE 0</p>
-        <p class="meta" id="death-count">RETURNING 3</p>
+        <p class="meta" id="death-wave">WAVE 1</p>
+        <p class="meta" id="death-best">BEST 0</p>
+        <div class="stack">
+          <button class="act" type="button" data-act="restart">RESTART</button>
+          <button class="act" type="button" data-act="title">TITLE</button>
+        </div>
+        <p class="aside">ENTER RESTARTS</p>
       </div>
     </div>
   </div>

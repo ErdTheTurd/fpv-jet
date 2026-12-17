@@ -102,7 +102,8 @@ export function createUI(onAction) {
       text("#death-call", h.callsign);
       text("#death-reason", h.reason || "LOST");
       text("#death-score", "SCORE  " + h.score);
-      text("#death-count", "RETURNING  " + h.countdown);
+      text("#death-wave", "WAVE  " + (h.wave || 1));
+      text("#death-best", "BEST  " + h.best);
     }
     if (!h.show) return;
     text("#hud-call", h.callsign);
@@ -123,11 +124,19 @@ export function createUI(onAction) {
     document.querySelector("#boost i").style.height = Math.round(h.boost * 100) + "%";
     const pips = document.querySelectorAll("#pips b");
     pips.forEach((pip, i) => pip.classList.toggle("on", i < h.missiles));
+    const flares = document.querySelector("#flares");
+    flares.textContent = String(h.flares ?? 0);
+    flares.classList.toggle("dry", (h.flares ?? 0) <= 0);
+    text("#hud-wave", "WAVE  " + (h.wave || 1));
+    text("#dmg", h.health <= 20 ? "CRITICAL" : h.health <= 45 ? "DAMAGE" : "");
+    document.querySelector("#warn").classList.toggle("hidden", !h.warn);
     document.querySelector("#cross").classList.toggle("hit", h.hitMark > 0);
     const meter = document.querySelector("#lockmeter");
     const lockText = document.querySelector("#locktext");
     meter.classList.toggle("hidden", !h.tracking);
-    lockText.classList.add("hidden");
+    lockText.classList.toggle("hidden", !h.tracking);
+    lockText.textContent = h.locked ? "LOCKED" : "LOCK";
+    lockText.classList.toggle("on", !!h.locked);
     if (h.tracking) {
       meter.querySelector("i").style.width = Math.round(h.lockPct * 100) + "%";
     }
@@ -218,6 +227,10 @@ function place(sel, item) {
   if (!on) return;
   el.style.left = item.x + "px";
   el.style.top = item.y + "px";
+  if (item.size) {
+    el.style.width = item.size + "px";
+    el.style.height = item.size + "px";
+  }
   if (item.ang != null) el.style.transform = `translate(-50%, -50%) rotate(${item.ang}rad)`;
   else el.style.transform = "translate(-50%, -50%) rotate(45deg)";
 }

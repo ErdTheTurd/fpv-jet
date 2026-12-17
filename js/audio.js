@@ -133,4 +133,13 @@ export class AudioBus {
   explosion() {
     this.noiseHit(0.4, 140, 0.09);
   }
+
+  warning() {
+    this.blip(1560, 0.07, "square", 0.028);
+  }
+
+  flare() {
+    this.noiseHit(0.1, 1600, 0.045);
+    this.blip(380, 0.06, "square", 0.02);
+  }
 }

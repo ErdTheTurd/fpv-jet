@@ -128,31 +128,6 @@ function buildPilot(parent, make, smooth) {
   return g;
 }
 
-function addClouds(parent, make, fluffy = true) {
-  const specs = [
-    { x: -120, y: 210, z: -180, s: 44 },
-    { x: 80, y: 248, z: -420, s: 68 },
-    { x: -260, y: 188, z: 40, s: 36 },
-    { x: 340, y: 265, z: -80, s: 52 },
-    { x: 520, y: 290, z: -560, s: 84 },
-  ];
-  for (const c of specs) {
-    const puff = new THREE.Group();
-    const mat = make("cloud", { color: fluffy ? 0xe8dfd0 : 0xd8d0c0, rough: 0.95, metal: 0 });
-    const n = fluffy ? 5 : 3;
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(c.s * (0.35 + i * 0.12), fluffy ? 10 : 6, 8),
-        mat,
-      );
-      m.position.set((i - 2) * c.s * 0.22, (i % 2) * c.s * 0.08, (i - 1) * c.s * 0.15);
-      puff.add(m);
-    }
-    puff.position.set(c.x, c.y, c.z);
-    parent.add(puff);
-  }
-}
-
 function placeTown(parent, make) {
   const blocks = [
     [0, 0, 10, 7, 12, 0xc6a56a],
@@ -223,7 +198,6 @@ function buildMapTile(make, smooth) {
   const world = new THREE.Group();
   addRunway(world, make);
   placeTown(world, make);
-  addClouds(world, make, smooth);
   tile.add(world);
   return { tile, ground, sea, world };
 }

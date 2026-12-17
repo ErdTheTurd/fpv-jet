@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { BOX, CYL, Painter, compose } from "./geom.js";
-import { PALETTE, SUIT } from "./palette.js";
-import { livery, sanitizePilot } from "./pilot.js";
+import { PALETTE } from "./palette.js";
+import { livery } from "./pilot.js";
 import { assignRole, SHADOW } from "./style.js";
 
 export const EYE = new THREE.Vector3(0, 0.78, -0.95);
@@ -109,14 +109,6 @@ export function buildKite(pilot, view) {
       { x: 0, y: 0.12, z: -2.2, rx: 0.02, ry: 0.012 },
       { x: 0, y: 0.07, z: -3.2, rx: 0.012, ry: 0.008 },
     ], 4, PALETTE.field, true, "z");
-    lit.loft([
-      { x: -0.2, y: 0.2, z: -1.7, rx: 0.02, ry: 0.08 },
-      { x: -0.55, y: 0.16, z: -2.15, rx: 0.015, ry: 0.1 },
-    ], 4, PALETTE.slate, true, "z");
-    lit.loft([
-      { x: 0.2, y: 0.2, z: -1.7, rx: 0.02, ry: 0.08 },
-      { x: 0.55, y: 0.16, z: -2.15, rx: 0.015, ry: 0.1 },
-    ], 4, PALETTE.slate, true, "z");
   }
 
   return { lit: lit.geometry(), unlit: unlit.geometry(), canopy: canopy.geometry() };
@@ -145,38 +137,51 @@ export function buildLancetGeos() {
   const lit = new Painter();
   const unlit = new Painter();
   const canopy = new Painter();
+  const hull = PALETTE.enemy;
   lit.loft([
-    { x: 0, y: 0.02, z: -4.3, rx: 0.02, ry: 0.02 },
-    { x: 0, y: 0.04, z: -3.3, rx: 0.14, ry: 0.1 },
-    { x: 0, y: 0.02, z: -1.2, rx: 0.28, ry: 0.2 },
-    { x: 0, y: 0.0, z: 1.4, rx: 0.32, ry: 0.22 },
-    { x: 0, y: 0.02, z: 3.4, rx: 0.16, ry: 0.14 },
-  ], 8, PALETTE.enemy, true, "z");
+    { x: 0, y: 0.04, z: -6.1, rx: 0.05, ry: 0.05 },
+    { x: 0, y: 0.06, z: -4.4, rx: 0.32, ry: 0.24 },
+    { x: 0, y: 0.04, z: -1.5, rx: 0.52, ry: 0.38 },
+    { x: 0, y: 0.02, z: 1.6, rx: 0.56, ry: 0.4 },
+    { x: 0, y: 0.04, z: 4.2, rx: 0.34, ry: 0.28 },
+    { x: 0, y: 0.06, z: 5.5, rx: 0.2, ry: 0.16 },
+  ], 8, hull, true, "z");
   lit.loft([
-    { x: 0, y: 0.05, z: -3.6, rx: 0.06, ry: 0.04 },
-    { x: 0, y: 0.06, z: -4.15, rx: 0.015, ry: 0.012 },
-  ], 5, PALETTE.signal, true, "z");
+    { x: 0, y: 0.08, z: -4.8, rx: 0.14, ry: 0.1 },
+    { x: 0, y: 0.08, z: -5.9, rx: 0.04, ry: 0.03 },
+  ], 6, PALETTE.signal, true, "z");
   canopy.loft([
-    { x: 0, y: 0.28, z: -1.55, rx: 0.1, ry: 0.16 },
-    { x: 0, y: 0.34, z: -0.7, rx: 0.16, ry: 0.2 },
-    { x: 0, y: 0.22, z: 0.05, rx: 0.08, ry: 0.08 },
-  ], 5, PALETTE.canopy, true, "z");
+    { x: 0, y: 0.48, z: -2.2, rx: 0.18, ry: 0.24 },
+    { x: 0, y: 0.62, z: -0.95, rx: 0.28, ry: 0.32 },
+    { x: 0, y: 0.36, z: 0.25, rx: 0.14, ry: 0.12 },
+  ], 6, PALETTE.canopy, true, "z");
+  lit.loft([
+    { x: 0, y: -0.16, z: -2.6, rx: 0.22, ry: 0.08 },
+    { x: 0, y: -0.22, z: 0.6, rx: 0.36, ry: 0.1 },
+    { x: 0, y: -0.12, z: 3.4, rx: 0.18, ry: 0.07 },
+  ], 6, PALETTE.hull, true, "z");
   for (const side of [-1, 1]) {
     lit.loft([
-      { x: side * 0.28, y: -0.02, z: -0.15, ry: 0.02, rz: 0.48 },
-      { x: side * 1.55, y: -0.03, z: 0.55, ry: 0.014, rz: 0.28 },
-      { x: side * 3.1, y: 0.0, z: 1.45, ry: 0.008, rz: 0.07 },
-    ], 4, PALETTE.enemyDeep, true, "x");
+      { x: side * 0.5, y: 0.06, z: -0.2, ry: 0.2, rz: 1.2 },
+      { x: side * 2.4, y: 0.42, z: 0.75, ry: 0.16, rz: 0.9 },
+      { x: side * 4.9, y: 1.05, z: 1.75, ry: 0.12, rz: 0.32 },
+    ], 4, PALETTE.hullDeep, true, "x");
     lit.loft([
-      { x: side * 0.42, y: 0.35, z: 2.7, rx: 0.02, ry: 0.16 },
-      { x: side * 0.7, y: 1.15, z: 3.15, rx: 0.016, ry: 0.38 },
-      { x: side * 0.82, y: 1.45, z: 3.35, rx: 0.01, ry: 0.08 },
-    ], 4, PALETTE.enemy, true, "y");
-    lit.add(BOX, compose(side * 0.7, 1.2, 3.05, 0.04, 0.22, 0.16), PALETTE.brass);
+      { x: side * 1.1, y: 0.1, z: 0.15, ry: 0.02, rz: 0.28 },
+      { x: side * 3.3, y: 0.12, z: 0.95, ry: 0.016, rz: 0.16 },
+    ], 4, PALETTE.signal, false, "x");
+    lit.loft([
+      { x: side * 0.55, y: 0.4, z: 3.4, rx: 0.16, ry: 0.5 },
+      { x: side * 0.85, y: 2.05, z: 4.4, rx: 0.12, ry: 0.85 },
+      { x: side * 0.95, y: 2.55, z: 4.85, rx: 0.08, ry: 0.22 },
+    ], 4, hull, true, "y");
+    lit.add(BOX, compose(side * 0.9, 1.7, 4.05, 0.07, 0.42, 0.24), PALETTE.brass);
+    unlit.add(BOX, compose(side * 4.65, 0.12, 1.8, 0.18, 0.12, 0.18), side < 0 ? PALETTE.signal : PALETTE.brass);
   }
-  lit.add(CYL, compose(-0.18, 0, 3.45, 0.1, 0.28, 0.1, Math.PI / 2, 0, 0), PALETTE.field);
-  lit.add(CYL, compose(0.18, 0, 3.45, 0.1, 0.28, 0.1, Math.PI / 2, 0, 0), PALETTE.field);
-  unlit.add(BOX, compose(0, 0.04, -4.25, 0.06, 0.05, 0.1), PALETTE.signal);
+  lit.add(CYL, compose(-0.24, 0.02, 5.05, 0.18, 0.6, 0.18, Math.PI / 2, 0, 0), PALETTE.field);
+  lit.add(CYL, compose(0.24, 0.02, 5.05, 0.18, 0.6, 0.18, Math.PI / 2, 0, 0), PALETTE.field);
+  unlit.add(CYL, compose(-0.24, 0.02, 5.42, 0.1, 0.18, 0.1, Math.PI / 2, 0, 0), PALETTE.signal);
+  unlit.add(CYL, compose(0.24, 0.02, 5.42, 0.1, 0.18, 0.1, Math.PI / 2, 0, 0), PALETTE.signal);
   return { lit: lit.geometry(), unlit: unlit.geometry(), canopy: canopy.geometry() };
 }
 
@@ -211,10 +216,7 @@ export function buildPylon(mats) {
   return { group, dish };
 }
 
-export function buildRig(pilot, mats) {
-  const p = sanitizePilot(pilot);
-  const suit = SUIT[p.suit].hex;
-  const glove = PALETTE.rockDark;
+export function buildRig(_pilot, mats) {
   const lit = new Painter();
   const unlit = new Painter();
   const group = new THREE.Group();
@@ -233,40 +235,18 @@ export function buildRig(pilot, mats) {
       { x: side * 0.28, y: -0.02, z: -0.55, rx: 0.02, ry: 0.016 },
       { x: side * 0.3, y: -0.1, z: -0.42, rx: 0.018, ry: 0.02 },
       { x: side * 0.26, y: -0.16, z: -0.34, rx: 0.016, ry: 0.014 },
+      { x: side * 0.11, y: -0.17, z: -0.47, rx: 0.018, ry: 0.016 },
     ], 4, frame, true, "z");
-    for (let k = 0; k < 3; k++) {
-      lit.add(BOX, compose(side * 0.3, -0.04 + k * 0.04, -0.5, 0.01, 0.01, 0.01), PALETTE.hullDeep);
-    }
   }
 
-  // Low center panel and a glare shield. Hands sit in front of it.
+  // Center panel. The bow rails end in its top corners.
   lit.add(BOX, compose(0.02, -0.18, -0.46, 0.22, 0.055, 0.06), frame);
   lit.add(BOX, compose(0.02, -0.175, -0.425, 0.06, 0.03, 0.012), PALETTE.field);
-  lit.loft([
-    { x: 0, y: -0.12, z: -0.38, rx: 0.18, ry: 0.01 },
-    { x: 0, y: -0.15, z: -0.52, rx: 0.14, ry: 0.016 },
-  ], 4, PALETTE.hullDeep, true, "z");
   for (const gx of [-0.06, 0.02, 0.1]) {
     lit.add(CYL, compose(gx, -0.175, -0.42, 0.028, 0.01, 0.028, Math.PI / 2, 0, 0), PALETTE.field);
     unlit.add(BOX, compose(gx, -0.17, -0.412, 0.004, 0.016, 0.006), PALETTE.sand);
   }
   unlit.add(BOX, compose(0.1, -0.166, -0.412, 0.014, 0.007, 0.006), PALETTE.signal);
-  lit.add(BOX, compose(-0.22, -0.04, -0.5, 0.04, 0.02, 0.05), PALETTE.sandDeep);
-
-  for (let i = 0; i < arch.length; i += 2) {
-    lit.add(BOX, compose(arch[i][0], arch[i][1], -0.54, 0.012, 0.012, 0.012), PALETTE.hullDeep);
-  }
-
-  lit.loft([
-    { x: 0.1, y: -0.26, z: -0.34, rx: 0.012, ry: 0.012 },
-    { x: 0.1, y: -0.12, z: -0.32, rx: 0.014, ry: 0.014 },
-  ], 6, PALETTE.field, true, "y");
-  gloveOn(lit, 0.1, -0.1, -0.3, suit, glove, 1);
-  lit.loft([
-    { x: -0.2, y: -0.2, z: -0.48, rx: 0.012, ry: 0.018 },
-    { x: -0.18, y: -0.12, z: -0.34, rx: 0.014, ry: 0.014 },
-  ], 5, PALETTE.hullDeep, true, "z");
-  gloveOn(lit, -0.18, -0.1, -0.3, suit, glove, -1);
 
   group.add(part(lit.geometry(), mats.lit, "lit", SHADOW.none));
   group.add(part(unlit.geometry(), mats.unlit, "unlit", SHADOW.none));
@@ -274,16 +254,4 @@ export function buildRig(pilot, mats) {
     obj.frustumCulled = false;
   });
   return group;
-}
-
-function gloveOn(painter, x, y, z, suit, glove, side) {
-  painter.loft([
-    { x: x - side * 0.02, y: y - 0.06, z: z + 0.04, rx: 0.02, rz: 0.018 },
-    { x, y: y - 0.01, z, rx: 0.024, rz: 0.02 },
-  ], 5, suit, true, "y");
-  painter.loft([
-    { x, y, z, rx: 0.026, rz: 0.02 },
-    { x: x + side * 0.008, y: y + 0.008, z: z - 0.028, rx: 0.02, rz: 0.014 },
-  ], 5, glove, true, "z");
-  painter.add(BOX, compose(x + side * 0.02, y + 0.01, z - 0.008, 0.014, 0.014, 0.022), glove);
 }
