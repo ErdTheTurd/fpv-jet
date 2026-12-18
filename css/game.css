@@ -215,6 +215,82 @@ ul.controls b { color: var(--brass); font-weight: 700; }
 #title .kicker { margin: 4px 0 0; }
 #title .stack { flex-direction: row; flex-wrap: wrap; margin: 0; }
 #title ul.controls { margin: 0; min-width: 220px; flex: 1; }
+#title .plate { max-height: min(460px, 58vh); }
+#title .diff { flex: 0 1 240px; margin: 0 0 2px; }
+
+.diff {
+  min-width: 210px;
+  margin: 2px 0 12px;
+}
+#pause .diff { max-width: none; }
+.diff-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--brass);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 0.92rem;
+}
+.diff-top b {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.diff-rail {
+  position: relative;
+  height: 22px;
+  margin: 8px 6px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.diff-track,
+.diff-fill {
+  position: absolute;
+  left: 0;
+  top: 9px;
+  height: 4px;
+}
+.diff-track {
+  right: 0;
+  background: var(--slate);
+}
+.diff-fill {
+  width: 35%;
+  background: var(--sand);
+}
+.diff-knob {
+  position: absolute;
+  top: 2px;
+  left: 35%;
+  width: 12px;
+  height: 18px;
+  background: var(--signal);
+  transform: translateX(-50%);
+}
+.diff-scale {
+  position: relative;
+  height: 1.15em;
+  margin: 4px 6px 0;
+}
+.diff-scale span {
+  position: absolute;
+  top: 0;
+  color: var(--brass);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-size: 0.78rem;
+  transform: translateX(-50%);
+}
+.diff-scale span:nth-child(1) { left: 12%; }
+.diff-scale span:nth-child(2) { left: 37%; }
+.diff-scale span:nth-child(3) { left: 62%; }
+.diff-scale span:nth-child(4) { left: 87%; }
+.diff-rail:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
 #creator .plate {
   border-bottom-color: var(--sand);
   border-left: none;
