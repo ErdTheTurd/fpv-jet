@@ -80,6 +80,7 @@ export function createUI(onAction) {
     show("pause", mode === "pause");
     if (mode !== "play") show("hud", false);
     if (mode !== "play") show("death", false);
+    if (meta && meta.difficulty != null) paintDiff(meta.difficulty);
     const seat = document.querySelector("#title-seat");
     const best = document.querySelector("#title-best");
     seat.textContent = "SEAT  " + meta.callsign;
@@ -299,7 +300,79 @@ export function createUI(onAction) {
     }
   }
 
-  return { fill, setMode, hud, readForm, syncLook, cheats, command, flash, roomCode: roomCodeValue, showRoom, setRoom, board, callers };
+  bindDiff(onAction);
+
+  return { fill, setMode, hud, readForm, syncLook, cheats, command, flash, roomCode: roomCodeValue, showRoom, setRoom, board, callers, diff: paintDiff };
+}
+
+const DIFF_STEP = 5;
+
+function diffName(value) {
+  if (value < 25) return "EASY";
+  if (value < 50) return "NORMAL";
+  if (value < 75) return "HARD";
+  return "ACE";
+}
+
+function paintDiff(value) {
+  const v = Math.max(0, Math.min(100, Math.round(Number(value) / DIFF_STEP) * DIFF_STEP || 0));
+  const label = diffName(v) + "  " + v;
+  for (const root of document.querySelectorAll(".diff")) {
+    const read = root.querySelector("[data-read]");
+    const fill = root.querySelector(".diff-fill");
+    const knob = root.querySelector(".diff-knob");
+    const rail = root.querySelector(".diff-rail");
+    if (read) read.textContent = label;
+    if (fill) fill.style.width = v + "%";
+    if (knob) knob.style.left = v + "%";
+    if (rail) {
+      rail.setAttribute("aria-valuenow", String(v));
+      rail.setAttribute("aria-valuetext", label);
+    }
+  }
+}
+
+function bindDiff(onAction) {
+  const valueFrom = (rail, clientX) => {
+    const rect = rail.getBoundingClientRect();
+    const t = rect.width > 0 ? (clientX - rect.left) / rect.width : 0;
+    const raw = Math.max(0, Math.min(100, t * 100));
+    return Math.round(raw / DIFF_STEP) * DIFF_STEP;
+  };
+  let drag = null;
+  for (const rail of document.querySelectorAll(".diff-rail")) {
+    rail.addEventListener("pointerdown", (event) => {
+      if (rail.closest(".hidden")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      rail.focus();
+      drag = rail;
+      if (rail.setPointerCapture) rail.setPointerCapture(event.pointerId);
+      onAction("diff", valueFrom(rail, event.clientX));
+    });
+    rail.addEventListener("pointermove", (event) => {
+      if (drag !== rail) return;
+      event.preventDefault();
+      onAction("diff", valueFrom(rail, event.clientX));
+    });
+    const end = () => {
+      drag = null;
+    };
+    rail.addEventListener("pointerup", end);
+    rail.addEventListener("pointercancel", end);
+    rail.addEventListener("keydown", (event) => {
+      const now = Number(rail.getAttribute("aria-valuenow"));
+      let next = null;
+      if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(100, now + DIFF_STEP);
+      else if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, now - DIFF_STEP);
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = 100;
+      if (next == null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onAction("diff", next);
+    });
+  }
 }
 
 function prepCanvas(canvas, w, h, dpr) {

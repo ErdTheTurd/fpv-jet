@@ -28,6 +28,8 @@ The seat is saved in `localStorage` (`fpvjet.pilot.v1`). Wing stripes use the pa
 
 Esc holds the sortie and lists the controls. M mutes the engine. V swaps the picture between Full 3D and Retro, and the title and hold screens have the same switch. The choice is saved in `localStorage` (`fpvjet.look.v1`).
 
+A difficulty slider on the title screen and the hold screen is saved in `localStorage` (`fpvjet.diff.v1`). It runs from Easy to Ace. Easier settings slow bandit locks, missiles, gunnery, and turns. Ace is a real dogfight. The first takeoff and a fresh spawn get a short quiet period before bandits can lock or fire. Bandits take passes and then extend, so a hard turn, the brake, or boost can shake one off your tail. Q locks the jet closest to the center of your sights. T still cycles targets, and a middle click still designates.
+
 `/` opens a command line. `/god-mode` then Enter toggles god mode: no damage, and cannon ammo, missiles, flares, and boost do not run out. `/autodrive` then Enter toggles an autopilot that flies the jet and shoots. Esc closes the line without running a command. `?god=1` and `?autodrive=1` start with those on. The two can be used together. Both cheats stay off in a multiplayer room.
 
 ## Rooms
@@ -45,6 +47,7 @@ Create or join a four-letter room from the title plate. A link with `?room=CODE`
 | Shift | Boost |
 | C | Brake |
 | G | Landing gear |
+| Q | Lock the jet in your sights |
 | T or middle click | Designate target |
 | N | Heat / radar missile |
 | X | Flares (heat missiles) |
@@ -86,7 +89,7 @@ There is no bundler and no GitHub Actions workflow. Do not add a Pages workflow 
 - Title, seat builder with a rotating low-poly figure, then flight
 - Runway takeoff and air start
 - Cannon with a lead pipper, lock-on missiles, flares, and flak pylons
-- Bandits dogfight in waves. Clear a wave, breathe, then a harder one
+- Bandits dogfight in waves. They approach, shoot a pass, and extend. Clear a wave, breathe, then a harder one
 - Damage, a death screen with the score, restart, and a saved best
 - HUD: speed, altitude, radar altitude, vertical speed, throttle, boost, heading, gun, missiles, flares, health, lock, radar
 

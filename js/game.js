@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { AudioBus } from "./audio.js";
 import { Painter, BOX, compose } from "./geom.js";
-import { BANDIT_NAMES, placeBandit, separate, skillFor, stepBandit, waveCount } from "./ai.js";
+import { BANDIT_NAMES, combatTune, placeBandit, planBandits, separate, skillFor, stepBandit, waveCount } from "./ai.js";
 import { autodriveGun, steerAutodrive } from "./autodrive.js";
 import { bodyAxes, createPlayer, refill, rotateBody, stepFlight, CHAFF, FLARES, MAG, MISSILES, RESERVE } from "./flight.js";
 import { buildLancetGeos, buildPylon, buildRig, kiteMeshes, EYE } from "./jets.js";
@@ -55,6 +55,9 @@ const E = new THREE.Vector3();
 const LOCK_TIME = 1;
 const BEST_KEY = "fpvjet.best.v1";
 const MUTE_KEY = "fpvjet.mute.v1";
+const DIFF_KEY = "fpvjet.diff.v1";
+const DIFF_DEFAULT = 35;
+const SIGHT_CONE = 0.62;
 
 const REASON = {
   GROUND: "TERRAIN",
@@ -77,6 +80,9 @@ export class Game {
     this.score = 0;
     this.best = Number(storageGet(BEST_KEY)) || 0;
     this.muted = storageGet(MUTE_KEY) === "1";
+    this.difficulty = loadDifficulty();
+    this.safeT = 0;
+    this.awaitLiftoff = false;
     this.audio = new AudioBus();
     this.audio.setMuted(this.muted);
     this.pilot = loadPilot();
@@ -446,6 +452,9 @@ export class Game {
     this.autoFire = false;
     this.autoTarget = null;
     this.autoMslCd = 0;
+    this.autoSmooth = null;
+    this.autoBank = null;
+    this.autoTurn = 0;
     this.syncCheats();
     this.say(this.auto ? "AUTODRIVE" : "AUTO OFF");
   }
@@ -482,7 +491,9 @@ export class Game {
   }
 
   onKey(e, down) {
-    if (e.target instanceof HTMLInputElement) return;
+    const field = e.target instanceof Element ? e.target : null;
+    if (field && field.closest("input, textarea")) return;
+    if (field && e.code !== "Escape" && field.closest(".diff")) return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     if (e.code === "Escape" && down) {
       if (this.mode === "creator" || (this.mode === "play" && !this.player.alive && !this.online)) this.setMode("title");
@@ -493,7 +504,7 @@ export class Game {
       if (e.code === "Enter" || e.code === "Space") this.startSortie("air");
       return;
     }
-    if (down && e.repeat && (e.code === "KeyF" || e.code === "KeyX" || e.code === "KeyZ" || e.code === "KeyR" || e.code === "KeyM" || e.code === "KeyT" || e.code === "KeyN")) return;
+    if (down && e.repeat && (e.code === "KeyF" || e.code === "KeyX" || e.code === "KeyZ" || e.code === "KeyR" || e.code === "KeyM" || e.code === "KeyT" || e.code === "KeyN" || e.code === "KeyQ")) return;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (!down) {
@@ -505,6 +516,7 @@ export class Game {
     if (e.code === "KeyX") this.tryFlare();
     if (e.code === "KeyZ") this.tryChaff();
     if (e.code === "KeyT") this.cycleTarget();
+    if (e.code === "KeyQ") this.designateSight();
     if (e.code === "KeyN") this.toggleSeeker();
     if (e.code === "KeyR") this.requestReload();
     if (e.code === "KeyM") this.toggleMute();
@@ -513,6 +525,10 @@ export class Game {
   }
 
   handle(action, payload) {
+    if (action === "diff") {
+      this.setDifficulty(payload);
+      return;
+    }
     if (action !== "draft") {
       this.audio.resume();
       this.audio.ui();
@@ -597,7 +613,51 @@ export class Game {
       pilot: this.pilot,
       score: this.score,
       look: this.lookId,
+      difficulty: this.difficulty,
     };
+  }
+
+  setDifficulty(value) {
+    const n = Math.round(Number(value) / 5) * 5;
+    if (!Number.isFinite(n)) return;
+    this.difficulty = clamp(n, 0, 100);
+    storageSet(DIFF_KEY, String(this.difficulty));
+    if (this.ui && this.ui.diff) this.ui.diff(this.difficulty);
+  }
+
+  tuneNow() {
+    const tune = combatTune(clamp(this.difficulty / 100, 0, 1));
+    tune.wave = this.wave || 1;
+    return tune;
+  }
+
+  weaponsFree() {
+    return this.safeT <= 0 && !this.awaitLiftoff;
+  }
+
+  graceFor(kind) {
+    const d = clamp(this.difficulty / 100, 0, 1);
+    if (kind === "liftoff") return 14 - d * 8;
+    return 10 - d * 6;
+  }
+
+  armGrace(kind) {
+    this.safeT = this.graceFor(kind);
+    this.awaitLiftoff = false;
+    this.quietBandits(true);
+  }
+
+  quietBandits(resetPress) {
+    const tune = this.tuneNow();
+    for (const e of this.enemies) {
+      e.mslT = 0;
+      e.mslCool = Math.max(e.mslCool || 0, tune.openCool + (e.id || 0) * tune.coolGap);
+      if (e.state === "attack" || e.state === "approach" || e.state === "break") {
+        e.state = "perch";
+        e.stateT = 0;
+      }
+      if (resetPress) e.pressAt = Math.max(e.pressAt || 0, 0.7 + (e.id || 0) * (1.5 + (1 - tune.unit)));
+    }
   }
 
   toggleLook() {
@@ -680,8 +740,11 @@ export class Game {
     this.toast = "";
     this.lock = null;
     this.lockT = 0;
+    this.designated = null;
     this.gunTarget = null;
     this.warning = false;
+    this.safeT = 0;
+    this.awaitLiftoff = false;
     this.shake = 0;
     this.kick = 0;
     this.freezeAi = false;
@@ -706,6 +769,8 @@ export class Game {
       if (this.room) this.room.retack(this.selfCard());
     } else this.spawnWave();
     this.fighting = true;
+    if (!this.player.airborne) this.awaitLiftoff = true;
+    else this.armGrace("air");
     this.say("WAVE  1");
     this.setMode("play");
     this.lockPointer();
@@ -838,8 +903,12 @@ export class Game {
       this.divertStrip = nearestStrip(p.pos.x, p.pos.z).strip;
       if (nearestStrip(p.pos.x, p.pos.z).dist < 900) p.gearDown = true;
     }
+    const wasAir = p.airborne;
     if (this.auto && !this.online) steerAutodrive(this, input, dt);
     else this.autoFire = false;
+    if (this.auto && !this.online && this.autoTarget && this.autoTarget.alive && this.autoTarget.kind === "jet") {
+      this.designate(this.autoTarget);
+    }
     this.boosting = input.boosting;
     if (this.god && !this.online) this.fillGod();
     else if (input.boosting) p.boostTank = Math.max(0, p.boostTank - dt * 0.34);
@@ -860,6 +929,11 @@ export class Game {
     input.gearDown = p.gearDown;
 
     const crash = stepFlight(p, input, dt);
+    if (this.awaitLiftoff && !wasAir && p.airborne) this.armGrace("liftoff");
+    else if (this.safeT > 0) {
+      this.safeT = Math.max(0, this.safeT - dt);
+      if (this.safeT === 0) this.quietBandits(false);
+    }
     if (crash === "LAND") this.say("LAND");
     else if (crash) {
       if (this.god) this.keepAirborne();
@@ -1095,6 +1169,32 @@ export class Game {
     this.designate(list[idx]);
   }
 
+  designateSight() {
+    if (this.mode !== "play" || !this.player.alive) return;
+    const p = this.player;
+    bodyAxes(p.quat, A, B, C);
+    let best = null;
+    let bestAng = SIGHT_CONE;
+    const list = [...this.enemies];
+    if (this.online) list.push(...this.remotes.values());
+    for (const ent of list) {
+      if (!ent.alive || (ent.kind !== "jet" && ent.kind !== "pilot")) continue;
+      D.x = deltaWrap(p.pos.x, ent.pos.x, WORLD_W);
+      D.y = ent.pos.y - p.pos.y;
+      D.z = deltaWrap(p.pos.z, ent.pos.z, WORLD_D);
+      const dist = D.length();
+      if (dist < 24 || dist > 2400) continue;
+      D.multiplyScalar(1 / dist);
+      const ang = Math.acos(clamp(A.dot(D), -1, 1));
+      if (ang < bestAng) {
+        bestAng = ang;
+        best = ent;
+      }
+    }
+    if (best) this.designate(best);
+    else this.say("NO TGT");
+  }
+
   autodriveOrdnance(dt) {
     const p = this.player;
     this.autoMslCd = Math.max(0, this.autoMslCd - dt);
@@ -1111,7 +1211,7 @@ export class Game {
     const locked = this.lock && this.lock.alive && this.lock.kind === "jet" && this.lockT >= LOCK_TIME;
     if (!locked) return;
     const dist = dist3Wrap(p.pos, this.lock.pos);
-    if (dist < 140 || dist > 1550) return;
+    if (dist < 90 || dist > 1550) return;
     if (!this.god && p.missiles <= 0) return;
     const before = p.missiles;
     this.tryMissile();
@@ -1187,11 +1287,14 @@ export class Game {
     for (const pr of this.shots) {
       if (pr.on && pr.kind === "missile" && pr.team === "enemy") enemyMissiles += 1;
     }
+    const tune = this.tuneNow();
+    const weapons = think && p.alive && this.weaponsFree() && p.invuln <= 0;
+    if (think) planBandits(this.enemies, dt, tune, !weapons);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       alive += 1;
       if (think && p.alive) {
-        const shot = stepBandit(e, p, dt);
+        const shot = stepBandit(e, p, dt, tune, weapons);
         if (shot.gun && p.invuln <= 0) {
           const dmg = 5 + Math.min(3, (this.wave - 1) * 0.45);
           this.launch("egun", "enemy", shot.gun.origin, shot.gun.dir, 760, {
@@ -1217,7 +1320,7 @@ export class Game {
             });
           } else {
             e.missiles += 1;
-            e.mslCool = 0.4;
+            e.mslCool = Math.max(1.2, tune.openCool * 0.45);
           }
         }
         if (e.flareT > 0) e.flareT -= dt;
@@ -1287,7 +1390,7 @@ export class Game {
       if (D.lengthSq() > 1) t.dish.rotation.y = Math.atan2(D.x, D.z);
       nearestOnTorus(B, t.pos, p.pos);
       t.mesh.position.set(B.x, terrainHeight(t.pos.x, t.pos.z), B.z);
-      if (!think || !p.alive || p.invuln > 0) continue;
+      if (!think || !p.alive || p.invuln > 0 || !this.weaponsFree()) continue;
       const dist = dist3Wrap(p.pos, t.pos);
       if (t.cool <= 0 && dist < 880 && p.pos.y > t.pos.y + 12) {
         t.cool = 2.7;
@@ -1302,7 +1405,7 @@ export class Game {
 
   resolveRams() {
     const p = this.player;
-    if (!p.alive || p.invuln > 0) return;
+    if (!p.alive || p.invuln > 0 || !this.weaponsFree()) return;
     for (const e of this.enemies) {
       if (!e.alive || e.ram > 0) continue;
       if (dist3Wrap(e.pos, p.pos) < 11) {
@@ -1829,7 +1932,7 @@ export class Game {
       e.name = BANDIT_NAMES[i];
       e.maxHp = 70 + Math.min(30, (this.wave - 1) * 8);
       if (i < n) {
-        placeBandit(e, this.player, i, n);
+        placeBandit(e, this.player, i, n, this.tuneNow());
         e.mesh.visible = this.mode === "play";
       } else {
         e.alive = false;
@@ -1871,7 +1974,8 @@ export class Game {
     if (level < 2) {
       for (const e of this.enemies) {
         if (!e.alive || (e.mslT || 0) < 0.12) continue;
-        const stage = e.mslT > 0.65 ? 2 : 1;
+        const need = e.mslNeed || 1;
+        const stage = e.mslT > need * 0.92 ? 2 : 1;
         if (stage > level) {
           level = stage;
           threat = e.pos;
@@ -2737,7 +2841,7 @@ export class Game {
       if (alive >= want) continue;
       e.respawn = (e.respawn || 0) - dt;
       if (e.respawn <= 0) {
-        placeBandit(e, this.player, alive, Math.max(1, want));
+        placeBandit(e, this.player, alive, Math.max(1, want), this.tuneNow());
         e.name = BANDIT_NAMES[e.id] || e.name;
         e.respawn = 0;
         alive += 1;
@@ -2864,6 +2968,7 @@ export class Game {
     p.vel.copy(A).multiplyScalar(p.speed);
     this.downT = 0;
     this.fighting = true;
+    this.armGrace("air");
     this.firing = false;
     this.say("UP");
     this.syncJet();
@@ -2937,6 +3042,14 @@ function round1(n) {
 
 function round3(n) {
   return Math.round(n * 1000) / 1000;
+}
+
+function loadDifficulty() {
+  const raw = storageGet(DIFF_KEY);
+  if (raw == null || raw === "") return DIFF_DEFAULT;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return DIFF_DEFAULT;
+  return clamp(Math.round(n / 5) * 5, 0, 100);
 }
 
 function mark(geo, material, role, shadow) {
